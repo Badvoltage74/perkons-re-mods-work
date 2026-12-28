@@ -10,15 +10,15 @@ firmwares non officiels compilés et des patchs sources.
 
 ## État du dépôt
 
-- Dernière **image compilée publiée ici** : `mm-snare22` dans `firmware/`.
+- Dernière **image compilée publiée ici** : `mm-snare23` dans `firmware/`.
 - Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 
 ### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
-- Tag : **`mm-snare22`**
-- Taille : 1 084 772 octets
-- SHA-256 : `5FD0DA2B2396212521CDD9F67606E9A01878A52FDC9DAE1196B4AC8021154BD9`
+- Tag : **`mm-snare23`**
+- Taille : 1 084 776 octets
+- SHA-256 : `B2C039E8C7B3FD46E247DFE47AFBD87C2B85CEEEDEC0CEFE6D26E3F4FDC1AF40`
 - CRC M4/M7 vérifiés au build.
 
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
@@ -28,7 +28,7 @@ Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
 
 ## RÉCAPITULATIF DES 14 MOTEURS (page engine)
 
-Colonnes 1 à 14 du build `mm-snare22`. Cliquez le nom de chaque moteur pour son
+Colonnes 1 à 14 du build `mm-snare23`. Cliquez le nom de chaque moteur pour son
 guide d’utilisation.
 
 | Colonne | Moteur | Rôle | Guide |
@@ -202,11 +202,13 @@ Lab est publié dans `voice-snare-lab/` ; l’ancien bug de lecteur muet venait 
   soit trois fois par tour, et l’incrément devenait négatif au minimum. Le calcul
   part maintenant de la valeur RATE et ne s’applique que lorsque ce knob bouge :
   mesuré à **0,025 Hz à 0**, 2,022 Hz à 0,1, 10,012 Hz à 0,5 et 20 Hz à 1.
-- En **SYNC**, le taux est divisé par 4.
+- En **SYNC**, RATE couvre **1 cycle par 64 mesures au minimum** jusqu’à
+  **1 cycle par mesure au maximum**, à tout tempo. À 120 BPM : 0,0078125 Hz
+  au minimum et 0,5 Hz au maximum.
 - Correction du figeage : le facteur /4 n’est plus appliqué à chaque passe en
   mode libre (ce qui annulait l’incrément et bloquait le LFO).
-- Tests : **23/23 OK**, dont un test dédié à la plage RATE et un test vérifiant
-  que tourner WAVE ne rescale pas RATE.
+- Tests : **24/24 OK**, dont la plage RATE libre, le test que tourner WAVE ne
+  rescale pas RATE, et la plage SYNC 64→1 mesures à 90, 120 et 180 BPM.
 
 ### Grit, filtres et divers
 
@@ -280,7 +282,7 @@ Guide complet dans l’app : onglets **USER GUIDES**, **PROCESSOR & MEMORY** et
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
 été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
-`mm-snare22`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+`mm-snare23`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
 implémenté.
 
 ---
@@ -305,7 +307,7 @@ git apply ../patches/frankoooooooo-mods.patch
 
 Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
 final Step Sampler / voice map / LFO / JUMP REC. `dev/build_fixed.py` et
-`dev/last-build.json` correspondent au build `mm-snare22` ; pour reconstruire
+`dev/last-build.json` correspondent au build `mm-snare23` ; pour reconstruire
 Snare Lab, commence par générer `voice-snare-lab/src/m7/snare_samples.h` avec
 tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 `perkons-repo.json` déclare le dépôt comme source du mod `voice-snare-lab`.
@@ -314,5 +316,5 @@ tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts
 d’origine. Les images firmware officielles ne sont pas redistribuées ici.
-L’image compilée publiée `mm-snare22` (firmware non officiel dérivé de la 1.3.0)
+L’image compilée publiée `mm-snare23` (firmware non officiel dérivé de la 1.3.0)
 est fournie à titre expérimental.

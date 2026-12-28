@@ -148,20 +148,21 @@ index 7352837..0f4d3be 100644
      def test_other_tracks(self):
          r = Rig()
 diff --git a/per-track-lfo/README.md b/per-track-lfo/README.md
-index 5a4e9ad..6bcef78 100644
+index 5a4e9ad..67af769 100644
 --- a/per-track-lfo/README.md
 +++ b/per-track-lfo/README.md
-@@ -27,6 +27,8 @@ with all four voices: the unit behaves as the factory firmware.
+@@ -27,6 +27,9 @@ with all four voices: the unit behaves as the factory firmware.
  | clear a track (**CLEAR** + trigger), its automation (**SHIFT** + **CLEAR** + trigger) or a pattern | everything back in the main LFO, as it is set |
  
  * Holding exactly the voices of an existing group edits that group.
-+* Free-run RATE goes from **0.025 Hz at the minimum to 20 Hz at the maximum**;
-+  with SYNC on, the synced rate is divided by four.
++* Free-run RATE goes from **0.025 Hz at the minimum to 20 Hz at the maximum**.
++  With SYNC on it goes from **one cycle per 64 bars at the minimum** to **one
++  per bar at the maximum**, at any tempo.
  * When the selection changes, the knobs take it as the factory firmware takes a kit's
    values: with pot catch on (config), once a knob reaches the group's value; with it off,
    once you turn it.
 diff --git a/per-track-lfo/src/m4/per_track_lfo.c b/per-track-lfo/src/m4/per_track_lfo.c
-index 091f402..675c51a 100644
+index 091f402..05c2569 100644
 --- a/per-track-lfo/src/m4/per_track_lfo.c
 +++ b/per-track-lfo/src/m4/per_track_lfo.c
 @@ -38,6 +38,7 @@ static uint8_t lfo[VOICES][FW_LFO_SIZE] __attribute__((aligned(4)));
@@ -221,26 +222,49 @@ index 091f402..675c51a 100644
          return;
      }
      /* the selection: picks the knob up (pot catch: once the knob reaches its value; else
-@@ -237,9 +268,14 @@ void PK_NEXT(pk_lf_sync_tick)(float tempo, uint8_t *lfo);
+@@ -217,6 +248,11 @@ void pk_lf_rate(float value, uint8_t *main) { knob_poll(0, value, main, PK_NEXT(
+ void pk_lf_wave(float value, uint8_t *main) { knob_poll(1, value, main, PK_NEXT(pk_lf_wave)); }
+ void pk_lf_level(float value, uint8_t *main) { knob_poll(2, value, main, PK_NEXT(pk_lf_level)); }
+ 
++/* SYNC: the stock tempo divisions, moved down so the slowest RATE is one cycle
++ * per 64 bars and the fastest is one per bar (at any tempo). At 120 BPM the
++ * stock is 15 .. 960 Hz; /1920 gives 0.0078125 .. 0.5 Hz. */
++#define SYNC_SCALE      (1.0f / 1920.0f)
++
+ /* once per block: every group's LFO steps; out[v] is what voice v gets */
+ float PK_NEXT(pk_lf_update)(uint8_t *lfo);
+ 
+@@ -237,9 +273,14 @@ void PK_NEXT(pk_lf_sync_tick)(float tempo, uint8_t *lfo);
  void pk_lf_sync_tick(float tempo, uint8_t *main)
  {
      PK_NEXT(pk_lf_sync_tick)(tempo, main);
 +    if (FW_U8(main + FW_LFO_SYNC))
-+        FW_F32(main + FW_LFO_INC) *= 0.25f;
++        FW_F32(main + FW_LFO_INC) *= SYNC_SCALE;
      for (int g = 1; g <= VOICES; g++)
          if (members(g))
              fw_lfo_sync_tick(tempo, lfo[g - 1]);
 +    for (int g = 1; g <= VOICES; g++)
 +        if (members(g) && FW_U8(lfo[g - 1] + FW_LFO_SYNC))
-+            FW_F32(lfo[g - 1] + FW_LFO_INC) *= 0.25f;
++            FW_F32(lfo[g - 1] + FW_LFO_INC) *= SYNC_SCALE;
  }
  
  float pk_lf_out_of(int v)
 diff --git a/per-track-lfo/tests/test_per_track_lfo.py b/per-track-lfo/tests/test_per_track_lfo.py
-index 50986b6..d54b920 100644
+index 50986b6..c52772a 100644
 --- a/per-track-lfo/tests/test_per_track_lfo.py
 +++ b/per-track-lfo/tests/test_per_track_lfo.py
-@@ -121,17 +121,29 @@ def voice_differs(tunes, v):
+@@ -99,6 +99,10 @@ class Rig(M4Rig):
+     def sync_key(self):
+         self.e.call(self.cave['pk_lf_sync_key'], LFO, max_insns=1_000_000)
+ 
++    def sync_tick(self, tempo=120.0):
++        self.e.uc.reg_write(UC_ARM_REG_S0, struct.unpack('<I', struct.pack('<f', tempo))[0])
++        self.e.call(self.cave['pk_lf_sync_tick'], LFO, max_insns=2_000_000)
++
+     def save(self, p, bank=0):
+         """The PATTERN page's save of the playing pattern into slot p (through the chain);
+         p then plays (the switch the save leaves pending)."""
+@@ -121,17 +125,29 @@ def voice_differs(tunes, v):
  
  
  class TestPerTrackLfo(unittest.TestCase):
@@ -281,6 +305,26 @@ index 50986b6..d54b920 100644
  
      def test_trigger_held_splits_that_voice(self):
          r = Rig()
+@@ -144,6 +160,19 @@ class TestPerTrackLfo(unittest.TestCase):
+         self.assertTrue(voice_differs(t, 1))
+         self.assertTrue(all(x[0] == x[2] == x[3] for x in t))       # the others follow main
+ 
++    def test_sync_rate_range_is_64_to_1_bars(self):
++        """In SYNC the slowest RATE is one cycle per 64 bars, at any tempo."""
++        for bpm in (90.0, 120.0, 180.0):
++            with self.subTest(bpm=bpm):
++                r = Rig()
++                r.sync_key()
++                for rate, bars in ((0.0, 64.0), (1.0, 1.0)):
++                    r.turn(RATE, rate)
++                    r.sync_tick(bpm)
++                    den = struct.unpack('<I', bytes(r.e.uc.mem_read(LFO + 8, 4)))[0]
++                    hz = r.inc() * den
++                    self.assertAlmostEqual(bpm / (240.0 * hz), bars, places=2)
++
+     def test_selection_follows_the_knobs_main_keeps_its_value(self):
+         r = Rig()
+         inc = r.inc()
 diff --git a/voice-step-sampler/README.md b/voice-step-sampler/README.md
 index 0be7a64..5540360 100644
 --- a/voice-step-sampler/README.md
