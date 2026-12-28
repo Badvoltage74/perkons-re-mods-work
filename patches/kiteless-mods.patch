@@ -678,9 +678,20 @@ index be4fa47..4c062da 100644
      int any = 0;
      for (int i = 0; i < TRACKS * STEPS; i++)
 diff --git a/voice-step-sampler/src/m4/ss_page.c b/voice-step-sampler/src/m4/ss_page.c
-index 3b2fb41..acb4ceb 100644
+index 3b2fb41..4b7fbbb 100644
 --- a/voice-step-sampler/src/m4/ss_page.c
 +++ b/voice-step-sampler/src/m4/ss_page.c
+@@ -3,8 +3,8 @@
+  * Sample page (a page of its own, the M4 host's pages): on the main page, hold one or more
+  * steps on tracks whose voice runs STEP SAMPLER and press SHUFFLE. The 64 step keys are
+  * samples 1-64; a loaded sample is dimly lit, the held steps' sample brightly. A step
+- * chooses: every held step (on those tracks) plays that sample, it becomes the track's
+- * sample (what the track's other steps, and the trigger keys, play), and it sounds.
++ * chooses only the held steps (on those tracks) and it sounds; the track's sample is
++ * unchanged. Hold a track's trigger and press SHUFFLE to choose that track's sample.
+  * SHUFFLE as the stock page buttons: a tap leaves the page open (SHUFFLE again closes it),
+  * held over 0.4 s it closes on release. Other page buttons and the trigger keys work as
+  * usual. On other tracks step + SHUFFLE is stock (the shuffle page).
 @@ -35,9 +35,17 @@ int pk_ss_track_sample(int v);
  extern uint8_t pk_el_page __attribute__((weak));    /* eight-lanes: 1 = the main page shows lanes 5-8 */
  
@@ -961,6 +972,116 @@ index a7487d3..5e8696f 100644
  }
  
  /* ---- vtable and construction --------------------------------------------------------- */
+diff --git a/voice-step-sampler/tests/test_step_sampler.py b/voice-step-sampler/tests/test_step_sampler.py
+index 4fdb219..8ec63ab 100644
+--- a/voice-step-sampler/tests/test_step_sampler.py
++++ b/voice-step-sampler/tests/test_step_sampler.py
+@@ -362,26 +362,19 @@ class TestHits(Base):
+         self.hit(self.r)
+         self.assertEqual(self.out('rstart', 'rend', 'src', 'a_len'), (20000, 40000, L.SRC_NEXT, L.NEXT_FRAMES))
+ 
+-    def test_slices_from_cues_and_equal(self):
++    def test_mode3_is_an_attack_on_the_whole_sample(self):
++        # MODE 3 is sample-map: sample-map is an attack, not the old cue/equal slices,
++        # so the cue marks in sample 2 no longer cut the stretch.
+         kit = self.r.r16(self.r.sym.g['current_kit'])
+         self.r.e.uc.mem_write(self.cave['m4host']['pk_ss_kit_sample'] + 4 * kit, bytes([1, 0, 0, 0]))   # sample 2
+-        for p2, algo, want in ((0, FWD, (1000, 3000)), (2048, FWD, (3000, 5000)),
+-                               (4095, FWD, (5000, 9000)), (2048, REV, (3000, 5000))):
+-            with self.subTest(p2=p2, algo=algo):
+-                self.knobs(self.r, p2=p2, mode=SLICE, algo=algo, playing=False)
+-                self.knobs(self.r, p2=p2, mode=SLICE, algo=algo)
+-                self.poll(self.r)                             # slices past the head: prepared
++        for p2 in (0, 2048, 4095):
++            with self.subTest(p2=p2):
++                self.knobs(self.r, p2=p2, mode=SLICE, algo=FWD, playing=False)
++                self.knobs(self.r, p2=p2, mode=SLICE, algo=FWD)
++                self.poll(self.r)
+                 self.hit(self.r)
+-                self.assertEqual(self.out('sample', 'rstart', 'rend', 'loop'), (1, *want, L.PLAY_ONCE))
+-                past_head = (want[1] if algo == REV else want[0]) > L.HEAD_FRAMES
+-                self.assertEqual(self.r.v.r(0, 'src'), L.SRC_NEXT if past_head else L.SRC_HEAD)
+-                self.seen(self.r)
+-        self.r.e.uc.mem_write(self.cave['m4host']['pk_ss_kit_sample'] + 4 * kit, bytes([0, 0, 0, 0]))
+-        self.knobs(self.r, p2=4096 * 3 // 16, mode=SLICE, playing=False)   # no cues: 16 equal, the 4th
+-        self.knobs(self.r, p2=4096 * 3 // 16, mode=SLICE)
+-        self.poll(self.r)
+-        self.hit(self.r)
+-        self.assertEqual(self.out('rstart', 'rend'), (7500, 10000))
++                self.assertEqual(self.out('sample', 'rstart', 'rend', 'loop'),
++                                 (1, 0, 9000, L.PLAY_ONCE))
+ 
+     def test_reverse_from_the_end_of_its_stretch(self):
+         self.knobs(self.r, p2=0, mode=ATTACK, algo=REV)
+@@ -394,20 +387,10 @@ class TestHits(Base):
+         got = struct.unpack('<8h', bytes(self.r.e.uc.mem_read(L.nextbuf(0), 16)))
+         self.assertEqual(list(got), self.data[39999:39991:-1])
+ 
+-    def test_late_slice_plays_the_first_cut(self):
+-        self.knobs(self.r, p2=2048, mode=SLICE)              # 16 equal: 20000-22500, not prepared
+-        self.hit(self.r)
+-        self.assertEqual(self.out('rstart', 'rend', 'loop'), (0, 2500, L.PLAY_ONCE))
+-
+     def test_grains_take_a_window_from_the_position(self):
+         self.knobs(self.r, p2=2048, algo=GRAINS, mode=START)
+         self.hit(self.r)
+         self.assertEqual(self.out('dir', 'rstart', 'rend', 'loop'), (L.FWD, 20000, 20000 + L.GRAIN_FRAMES, L.PLAY_GRAINS))
+-        kit = self.r.r16(self.r.sym.g['current_kit'])
+-        self.r.e.uc.mem_write(self.cave['m4host']['pk_ss_kit_sample'] + 4 * kit, bytes([1, 0, 0, 0]))
+-        self.knobs(self.r, p2=0, algo=GRAINS, mode=SLICE)    # a slice shorter than the window
+-        self.hit(self.r)
+-        self.assertEqual(self.out('rstart', 'rend', 'loop'), (1000, 3000, L.PLAY_GRAINS))
+ 
+     def test_other_voices_left_alone(self):
+         g = self.r.v.r(1, 'gen')
+@@ -463,11 +446,11 @@ class TestStream(Base):
+         want = [data[29999 - t % 1875] for t in range(frm, to)]     # backwards, round and round
+         self.assertEqual([ring[t % L.RING_FRAMES] for t in range(frm, to)], want)
+ 
+-    def test_a_slice_and_a_granular_window_stream_once(self):
++    def test_a_granular_window_streams_once(self):
+         data = pattern(30000)
+         r = self.m4({'SAMPLES/1.wav': L.wav(data)})
+         v = r.v
+-        for algo, mode, p2, length in ((REV, SLICE, 4096 * 10 // 16, 1875), (GRAINS, START, 2048, L.GRAIN_FRAMES)):
++        for algo, mode, p2, length in ((GRAINS, START, 2048, L.GRAIN_FRAMES),):
+             with self.subTest(algo=algo, mode=mode):
+                 self.knobs(r, p2=p2, algo=algo, mode=mode)
+                 self.hit(r)
+@@ -522,7 +505,7 @@ class TestPage(Base):
+         r.e.call(r.sym.fn['apply_mode'], max_insns=5_000_000)
+         self.assertEqual(r.mode(), SHUFFLE_PAGE)
+ 
+-    def test_choosing_sets_the_steps_and_the_track_and_sounds(self):
++    def test_choosing_sets_the_held_steps_and_sounds_but_keeps_the_track_sample(self):
+         self.open_page(3, 7)
+         self.r.e.stub(self.r.sym.fn['key_held_ms'], lambda *a: 50)   # a tap: it stays
+         self.r.event(SHUFFLE, False)
+@@ -531,11 +514,23 @@ class TestPage(Base):
+             self.r.event(k, False)
+         self.r.press(4)                                       # sample 5
+         self.assertEqual((self.choice(0, 3), self.choice(0, 7), self.choice(0, 4)), (5, 5, 0))
+-        self.assertEqual(self.r.e.uc.mem_read(self.kits + 4 * self.kit, 1)[0], 4, 'the track\'s sample')
++        self.assertEqual(self.r.e.uc.mem_read(self.kits + 4 * self.kit, 1)[0], 0,
++                         'the track\'s sample is unchanged by a step choice')
+         self.assertEqual(self.played, [(0, 1), (0, 0)])
+         blk = self.r.block(0)
+         self.assertEqual([self.r.e.uc.mem_read(blk + 8 * k, 1)[0] for k in (3, 7)], [0, 0], 'steps not toggled')
+ 
++    def test_trigger_shuffle_selects_the_track_sample(self):
++        self.r.event(0x4b, True)                              # TRIGGER 1 held
++        self.r.event(SHUFFLE, True)                           # trigger + SHUFFLE: track sample page
++        self.assertEqual(self.apply(), 18)
++        self.r.event(0x4b, False)
++        self.r.event(SHUFFLE, False)
++        self.r.press(4)                                       # sample 5
++        self.assertEqual(self.r.e.uc.mem_read(self.kits + 4 * self.kit, 1)[0], 4,
++                         'the track\'s sample')
++        self.assertEqual(self.choice(0, 3), 0, 'a step sample is not touched')
++
+     def test_leds(self):
+         self.open_page(3)
+         self.r.press(11)                                      # sample 12
 diff --git a/voice-stone/src/m7/stone.c b/voice-stone/src/m7/stone.c
 index b042ee9..3fe8889 100644
 --- a/voice-stone/src/m7/stone.c

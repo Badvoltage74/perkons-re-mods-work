@@ -5,77 +5,195 @@ Sources et patchs des modifications réalisées sur une base officielle Pērkons
 `kiteless/perkons-re-mods`, `remixed123/perkons-re-mods`,
 `frankoooooooo/perkons-re-mods`.
 
-**L’image compilée non officielle `mm-shrec3` est publiée dans `firmware/` ; l’image officielle 1.3.0 n’est pas incluse.**
+**Images officielle 1.3.0 non redistribuée.** Ce dépôt publie uniquement des
+firmwares non officiels compilés et des patchs sources.
 
-## Dernière image testable
+## État du dépôt
 
-Tag : **`mm-shrec3`** — base stable `mm-audit` + réglages LFO étendus +
-enregistrement de samples depuis la page SHUFFLE.
+- Dernier **binaire publié ici** : `mm-shrec3` dans `firmware/`.
+- Dernier **build de travail local** : `mm-snare17` (inclut aussi Snare Lab et ses
+  samples locaux ; ce binaire **n’est pas publié dans ce dépôt**, voir plus bas).
 
-### Image compilée
+### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
 - Tag : `mm-shrec3`
 - Taille : 1 053 992 octets
 - SHA-256 : `3F053741A7A722D3B6EF852ABC6A60A6574F046204430BD7DE7D8BE232FB8725`
 
+### Dernier build local (non publié)
+
+- Tag : **`mm-snare17`**
+- Taille : 1 083 776 octets
+- SHA-256 : `1138E6E234AC9151250CFDD82E5F0F31AB01007BC281A328457542E609B2CD00`
+- Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
+- CRC M4/M7 vérifiés au build.
+
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
 Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
 
-## Modifications incluses
+---
 
-### Voice Step Sampler
+## STEP SAMPLER — état final
 
-- MODE 3 = un sample par note (notes 37–100 → samples 1–64).
-- MODE 1/2 chromatiques ; MODE 3 lit le sample entier une seule fois.
-- PARAM2 = attaque en MODE 1/3, START en MODE 2.
-- SLICE supprimé.
-- Le switch MODE physique est prioritaire sur les locks MODE.
-- CLEAR + trigger nettoie aussi les choix de samples et l’état de lecture Step Sampler.
-- Save-as de kit/pattern copie les choix de samples courants.
-- Choix de sample par pas : toucher un pas tenu ne modifie plus le sample de piste.
-- TRIGGER tenu + SHUFFLE = choix du sample de piste.
-- RAW automatique au chargement (TUNE centre, DECAY hold, PARAM1 propre, PARAM2 instantané),
-  libéré knob par knob.
-- Snapshot RAM des 4 réglages par kit/voix (pas persistant au redémarrage).
-- Anti-clic au retrigger : micro-crossfade de 1 ms.
-- Audition des 64 samples dans SHUFFLE : joue le sample du bouton, sans modifier la piste.
-- **REC + bouton sample dans SHUFFLE** : écrit ce sample dans le pas courant
-  (note 37–100, step ON, vélocité 127) ; arrêté = direct jump, en lecture = pas courant
-  avec arrondi au demi-pas. Les flags REC des notes clavier/MIDI sont pris en compte.
+### Modes et transposition
+
+- **MODE position 1 = ATTACK** et **position 2 = START** : mode chromatique.
+  La note transposée est celle du trigger/step enregistré ; la note 36 est la
+  référence (un demi-ton par écart de note).
+- **MODE position 3 = sample map** : les notes 37 à 100 choisissent directement
+  les samples 1 à 64 ; ces notes ne transposent pas le sample. La note 36 et les
+  notes hors plage gardent le sample du pas ou de la piste.
+- La note de déclenchement est portée par le canal séparé `hit_note` (M4 → M7),
+  et non par le champ `note` de la voix, qui peut être périmé. Une note
+  enregistrée dans le séquenceur est donc relue par la voix Step Sampler.
+- **Le MODE physique gagne** : les locks MODE laissés dans un pas sont ignorés.
+  On ne reste pas bloqué dans l’ancien mappage après un changement de switch.
+- **SLICE est supprimé**. Il n’y a plus de cues ni de découpage en parts égales.
+
+### Samples et choix
+
+- Chaque pas peut jouer son propre sample ; le choix d’un sample sur un pas
+  **ne modifie plus le sample de piste**.
+- **TRIGGER tenu + SHUFFLE** ouvre le choix du sample de piste.
+- Le choix de sample est conservé avec le kit ; celui d’un pas avec le pattern.
+- **Save-as** d’un kit ou d’un pattern copie les choix de samples courants.
+- **CLEAR + trigger** efface aussi les choix de samples et l’état runtime
+  Step Sampler du kit/pattern concernés.
+- Un kit ou un pattern sans record Step Sampler (ancien stock) utilise les
+  valeurs par défaut : sample 1 et pas = sample de piste. Les choix hors bornes
+  sont rejetés.
+- **REC + bouton sample dans SHUFFLE** écrit le sample choisi dans le pas courant
+  (note 37–100, step ON, vélocité 127) et écrit aussi le choix par pas.
+  Arrêté : jump direct au pas écrit ; en lecture : pas courant avec arrondi au
+  demi-pas. Les flags REC clavier/MIDI sont pris en compte.
+- L’audition SHUFFLE joue le sample du bouton sans modifier le sample de piste.
+
+### Moteur
+
+- **RAW automatique** au chargement : TUNE centre, DECAY hold, PARAM1 propre,
+  PARAM2 instantané ; chaque knob reprend la main dès qu’il est bougé.
+- Snapshot RAM des réglages par kit/voix, copié en save-as. Il n’est **pas**
+  persistant au redémarrage.
+- Anti-clic au retrigger : micro-crossfade de **1 ms**.
+- Mode 3 : attaque réglée par PARAM2 ; le sample entier joue une fois.
+- PARAM2 = attaque en MODE 1/3, point de départ en MODE 2.
+
+### Tests Step Sampler
+
+- `test_step_sampler` : **33/33 OK**
+- `test_step_sampler_extras` : **12/12 OK** (après nettoyage des 9 échecs de
+  tests hérités de l’ancienne sémantique SLICE)
+- Couverture ajoutée : note chromatique, note 37 → sample 1, priorité du MODE
+  physique, choix pas → piste via TRIGGER+SHUFFLE, save-as, records stock
+  absents/hors bornes, nettoyage CLEAR+trigger.
+
+---
+
+## JUMP RECORD — bloc explicatif
+
+Quand le séquenceur est **arrêté** :
+
+1. Activer **REC**.
+2. Jouer une **note MIDI** ou appuyer sur un **trigger clavier**.
+3. Le pas courant est enregistré (note, vélocité, step allumé).
+4. Le curseur avance alors au pas suivant ; arrivé à 16, il revient au début
+   (**wrap 16**).
+
+Le JUMP REC ne se déclenche pas sur une combinaison de touches : il faut un vrai
+trigger ou une note MIDI. Il est implémenté dans
+`work/mods/kiteless/off-grid/src/m4/record.c` et couvert par
+`off-grid/tests/test_record.py`.
+
+En marche, le même geste REC + trigger/MIDI continue à enregistrer sur le
+lecteur normal (pas courant; arrondi demi-pas). Le JUMP REC est réservé au
+séquenceur arrêté.
+
+---
+
+## SNARE LAB — voix sample de la voice map (slot 14)
+
+Snare Lab est un moteur custom de la voice map. Il remplace les voix
+synthétiques précédentes par **trois samples courts embarqués** :
+
+| MODE (switch du bas) | Sample |
+|---|---|
+| 1 | Clap 808 |
+| 2 | Rimshot 808 |
+| 3 | Snare (sample Zenhiser fourni) |
+
+### ALGO (switch du haut)
+
+- **1 = DRY** : lecture normale du sample.
+- **2 = DUB** : le hit et **3 échos décroissants** à 100 ms, sans repitch ni
+  filtre caché.
+- **3 = ROLL** : les quatre premiers coups sont régulièrement espacés d’un
+  temps (4 pas). Un clap déclenché sur le pas 5 sonne donc **5 → 9 → 13 → 1**.
+  Les re-triggers sont ignorés pendant ces quatre premiers coups pour ne pas
+  casser la grille. Ensuite le roll **accélère librement** (sans se recaler sur
+  l’horloge) et continue ; une fois l’accélération commencée, un nouveau
+  trigger le relance depuis la grille d’un temps. Plancher de période : 10 ms.
+  Param2 règle la force de l’accélération (×0,95 à gauche → ×0,63 à droite).
+
+### Contrôles
+
+- **TUNE** : vitesse/hauteur du sample.
+- **DECAY** : enveloppe de sortie (à fond à droite = pas d’enveloppe en plus).
+- **PARAM1 = TONE** : filtre passe-bas, ouvert à droite.
+- **PARAM2 = SNAP + DRIVE + volume** en ALGO 1/2 : attaque douce → instantanée,
+  overdrive doux et gain ×1 à ×1,75.
+- En ALGO 3, **PARAM2 = vitesse d’accélération du roll**.
+
+Le moteur a démarré en synthèse puis a été remplacé par ce lecteur de samples
+(12 kHz, mono 16 bits ; Clap 0,48 s, Rim 0,40 s, Snare 0,24 s). L’ancien bug de
+lecteur muet venait de `sm_pos` déclaré `uint32_t` au lieu de `float` — corrigé.
+
+> **Samples non publiés.** Les échantillons Clap/Rim viennent de la bibliothèque
+> TR-808 locale de l’auteur et le sample Snare est un fichier Zenhiser ; ils ne
+> sont pas redistribués sur GitHub. Le code et les samples Snare Lab restent
+> dans le workspace local DeepSeek. L’image publiée `mm-shrec3` ne les contient
+> pas ; seule l’image locale `mm-snare17` les inclut.
+
+---
+
+## AUTRES CORRECTIFS LIVRÉS
 
 ### Voice map et moteurs custom
 
-- Note du trigger fiable `vm_note` / `pk_vm_note_for()` pour les 8 moteurs custom
-  (Zibens, Akords, 3-Oh, Stone, Kick Lab, Synth Lab, Plauksta, Zvargulis).
-- voice-3-oh : legato/slide tient l’amplitude au lieu de s’éteindre.
+- `vm_note[4]` + `pk_vm_note_for()` : la note du trigger est capturée avant le
+  remap et utilisée par les 8 moteurs custom (Zibens, Akords, 3-Oh, Stone, Kick
+  Lab, Synth Lab, Plauksta, Zvargulis).
+- voice-3-oh : le legato/slide tient l’amplitude au lieu de s’éteindre.
 
-### Off-grid
+### per-track-lfo
 
-- JUMP REC : séquenceur arrêté + REC, un trigger/MIDI note écrit le pas courant puis avance
-  le curseur (wrap 16). Les combinaisons de touches sont ignorées.
+- Plage libre retâtelée : **0,025 Hz → 20 Hz** (avant : 0,1 → 20 Hz).
+- En **SYNC**, le taux est divisé par 4.
+- Correction du figeage : le facteur /4 n’est plus appliqué à chaque passe en
+  mode libre (ce qui annulait l’incrément et bloquait le LFO).
+- Tests : 21/22 ; le seul échec est `test_untouched_is_stock`, qui est
+  intentionnel (la plage a changé).
 
-### LFO (mod per-track-lfo)
+### Grit, filtres et divers
 
-- Plage libre retâlée : **0,025 Hz → 20 Hz** (avant : 0,1 → 20 Hz).
-- En SYNC : taux divisé par 4.
-- Correction : le facteur n’est plus appliqué à chaque passe en mode libre
-  (sinon l’incrément s’annulait et le LFO se figeait).
+- Les corrections du Step Sampler ci-dessus sont dans
+  `patches/kiteless-mods.patch`.
+- Le patch voice map est dans `patches/framework-voice-map.patch`.
+- Le patch remixed123 couvre 3-O, Akords, Kick Lab et Synth Lab.
+- Le patch frankoooooooo couvre Plauksta et Zvargulis.
 
-### Tests
+---
 
-- 470 tests OK sur la campagne d’audit ; 9 anciens tests Step Sampler obsolètes
-  (SLICE, ancienne logique de choix de sample), 1 erreur de harnais Windows.
-- per-track-lfo : 21/22 (le test « identique au stock » échoue volontairement).
-- Les builds et CRC M4/M7 sont vérifiés.
+## À NE PAS RÉINTÉGRER
 
-## Non inclus / non fonctionnel
+**CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
+été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
+`mm-snare17`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+implémenté.
 
-- **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave de pattern, etc.)
-  n’ont pas été validées. Aucun de ces essais n’est dans `mm-shrec3`.
-- CLEAR de piste sur tous les patterns d’une chaîne : non implémenté.
+---
 
-## Application des patchs
+## APPLICATION DES PATCHS
 
 Depuis un clone de chaque dépôt à la version 1.3.0 :
 
@@ -93,11 +211,14 @@ cd ../perkons-re-mods-frankoooooooo
 git apply ../patches/frankoooooooo-mods.patch
 ```
 
-La sélection de build utilisée est dans `dev/last-build.json`.
-Le script `dev/build_fixed.py` est celui qui a construit `mm-shrec3`.
+Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
+final Step Sampler / voice map / LFO / JUMP REC. Le script et la sélection de
+build publiés dans `dev/` sont ceux du build `mm-shrec3` ; le build local
+`mm-snare17` y ajoute Snare Lab (samples locaux non publiés).
 
 ## Licence
 
-Les patchs modifient des projets tiers ; se référer aux licences des dépôts d’origine.
-Les images firmware officielles ne sont pas redistribuées ici. L’image compilée `mm-shrec3`
-(firmware non officiel dérivé de la 1.3.0) est publiée dans `firmware/` à titre expérimental.
+Les patchs modifient des projets tiers ; se référer aux licences des dépôts
+d’origine. Les images firmware officielles ne sont pas redistribuées ici.
+L’image compilée publiée `mm-shrec3` (firmware non officiel dérivé de la 1.3.0)
+est fournie à titre expérimental.
