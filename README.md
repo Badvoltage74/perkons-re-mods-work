@@ -10,15 +10,15 @@ firmwares non officiels compilés et des patchs sources.
 
 ## État du dépôt
 
-- Dernière **image compilée publiée ici** : `mm-snare25` dans `firmware/`.
+- Dernière **image compilée publiée ici** : `mm-snare26` dans `firmware/`.
 - Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 
 ### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
-- Tag : **`mm-snare25`**
-- Taille : 1 084 672 octets
-- SHA-256 : `826B11FBBCED29E656023B82BBC814D543186B71CF3E277B4AB1B58BE2B3901F`
+- Tag : **`mm-snare26`**
+- Taille : 1 084 820 octets
+- SHA-256 : `130997F37C699DBEE53A2CD5928E634C29100DF130ACEC0AA6592439595294A0`
 - CRC M4/M7 vérifiés au build.
 
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
@@ -28,7 +28,7 @@ Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
 
 ## RÉCAPITULATIF DES 14 MOTEURS (page engine)
 
-Colonnes 1 à 14 du build `mm-snare25`. Cliquez le nom de chaque moteur pour son
+Colonnes 1 à 14 du build `mm-snare26`. Cliquez le nom de chaque moteur pour son
 guide d’utilisation.
 
 | Colonne | Moteur | Rôle | Guide |
@@ -63,6 +63,9 @@ colonne du moteur dans la rangée de la voix. Voir le [guide voice-map](https://
 - **ALGO 2 = sample map** : les notes 37 à 100 choisissent directement les samples
   1 à 64 ; ces notes ne transposent pas le sample. La note 36 et les notes hors
   plage gardent le sample du pas ou de la piste. Le sample choisi joue entier, une fois.
+  Le sample choisi est **gravé dans le pas** (choix du pas + note ramenée à 36) dès
+  que ALGO 2 voit la note : en repassant ALGO 1 ou 3, le même sample rejoue au même
+  pitch au lieu d’être transposé.
 - **MODE (switch du bas) = PARAM2 seulement** : 1 = ATTACK, 2 = START (point de
   départ), 3 = ATTACK (comme 1). Le MODE ne choisit plus le sample.
 - La note de déclenchement est portée par le canal séparé `hit_note` (M4 → M7),
@@ -108,10 +111,11 @@ colonne du moteur dans la rangée de la voix. Voir le [guide voice-map](https://
 
 ### Tests Step Sampler
 
-- Les deux suites Step Sampler : **46/46 OK**.
+- Les deux suites Step Sampler : **47/47 OK**.
 - Couverture ajoutée : ALGO 2 note 37 → sample 1 et note 38 → sample 2, lecture
   une fois, MODE 2 = start point en sample map, MODE 3 = attack sans mapping,
-  note chromatique hors ALGO 2, priorité du MODE physique, choix pas → piste via
+  conservation du sample en ALGO 1 après un mapping ALGO 2, note chromatique hors
+  ALGO 2, priorité du MODE physique, choix pas → piste via
   TRIGGER+SHUFFLE, save-as, records stock absents/hors bornes, CLEAR+trigger.
 
 ---
@@ -285,7 +289,7 @@ Guide complet dans l’app : onglets **USER GUIDES**, **PROCESSOR & MEMORY** et
 
 ---
 
-## BUGS ET LIMITES CONNUS — état `mm-snare25` (28 décembre 2026)
+## BUGS ET LIMITES CONNUS — état `mm-snare26` (28 décembre 2026)
 
 Liste des points **encore ouverts ou non validés** à cette date. Les corrections
 déjà livrées ne sont pas comptées comme bugs actifs (voir le rappel en fin de
@@ -306,7 +310,7 @@ section).
 - **Plauksta et Zvargulis** : construits et testés en émulateur, pas encore
   entendus ni essayés sur matériel.
 - **off-grid** : rotation/copie des pas non testée sur une unité.
-- **Image `mm-snare25` en général** : validée par les tests émulateur ; pas de
+- **Image `mm-snare26` en général** : validée par les tests émulateur ; pas de
   validation matérielle exhaustive de tous les moteurs et réglages.
 
 ### Corrigés, donc plus des bugs actifs
@@ -319,6 +323,8 @@ section).
   neutralisé.
 - Step Sampler : **ALGO 2 = SAMPLE MAP** (un sample par note), GRAINS retiré,
   MODE 3 redevient attack, MODE 2 = point de départ.
+- Step Sampler : un mapping ALGO 2 est gravé dans le pas (sample du pas + note 36) ;
+  repasser en ALGO 1 ou 3 rejoue le même sample au même pitch.
 
 ---
 
@@ -326,7 +332,7 @@ section).
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
 été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
-`mm-snare25`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+`mm-snare26`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
 implémenté.
 
 ---
@@ -351,7 +357,7 @@ git apply ../patches/frankoooooooo-mods.patch
 
 Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
 final Step Sampler / voice map / LFO / JUMP REC. `dev/build_fixed.py` et
-`dev/last-build.json` correspondent au build `mm-snare25` ; pour reconstruire
+`dev/last-build.json` correspondent au build `mm-snare26` ; pour reconstruire
 Snare Lab, commence par générer `voice-snare-lab/src/m7/snare_samples.h` avec
 tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 `perkons-repo.json` déclare le dépôt comme source du mod `voice-snare-lab`.
@@ -360,5 +366,5 @@ tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts
 d’origine. Les images firmware officielles ne sont pas redistribuées ici.
-L’image compilée publiée `mm-snare25` (firmware non officiel dérivé de la 1.3.0)
+L’image compilée publiée `mm-snare26` (firmware non officiel dérivé de la 1.3.0)
 est fournie à titre expérimental.

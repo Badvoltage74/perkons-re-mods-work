@@ -348,7 +348,7 @@ index 50986b6..f5b82b9 100644
          r = Rig()
          inc = r.inc()
 diff --git a/voice-step-sampler/README.md b/voice-step-sampler/README.md
-index 0be7a64..ec84985 100644
+index 0be7a64..de65afd 100644
 --- a/voice-step-sampler/README.md
 +++ b/voice-step-sampler/README.md
 @@ -3,8 +3,7 @@
@@ -397,7 +397,7 @@ index 0be7a64..ec84985 100644
  | **MODE** (bottom switch) | what PARAM2 does (see below) |
  | velocity | the level, as on every voice |
  | CUTOFF, filter switch, DRIVE, FX SEND, LEVEL | the Pērkons's analog stages, exactly as on every voice |
-@@ -77,37 +79,62 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
+@@ -77,37 +79,67 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
  | ALGO | each hit |
  |---|---|
  | position 1: **forward** | plays its stretch forwards (like the stock sampler) |
@@ -464,6 +464,11 @@ index 0be7a64..ec84985 100644
 +
 +Note 36 (what the trigger keys and pads send) and notes outside 37–100 play the
 +track's sample, or the step's own sample, whole and once with the same MODE setting.
++
++A mapped note is **baked into the step** when ALGO 2 sees it (at playback or in the
++main poll): the chosen sample is stored in the step's sample choice and the note
++becomes 36. Switching back to ALGO 1 or ROLL then replays the same sample at its own
++pitch instead of reinterpreting the old note as a chromatic transposition.
 +
 +## MIDI, keyboard and the sequencer
 +
@@ -533,7 +538,7 @@ index bfe000f..7b3c9c1 100644
      ss_out_t out[SS_OUTPUTS];
  } ss_ctrl_t;
 diff --git a/voice-step-sampler/src/m4/ss_m4.c b/voice-step-sampler/src/m4/ss_m4.c
-index be4fa47..7ca9166 100644
+index be4fa47..8eea44c 100644
 --- a/voice-step-sampler/src/m4/ss_m4.c
 +++ b/voice-step-sampler/src/m4/ss_m4.c
 @@ -40,9 +40,9 @@
@@ -625,7 +630,7 @@ index be4fa47..7ca9166 100644
  }
  
  static inline uint32_t first_frame(const plan_t *p)
-@@ -380,21 +354,52 @@ int pk_ss_pattern(void)
+@@ -380,21 +354,72 @@ int pk_ss_pattern(void)
  }
  
  #define track_sample pk_ss_track_sample
@@ -636,13 +641,13 @@ index be4fa47..7ca9166 100644
 + * step/pad note, and notes outside 37..100 keep the track/step sample. */
 +#define NOTE_SAMPLE_FIRST 37
 +#define NOTE_SAMPLE_LAST  100
-+
+ 
+-static int step_sample(int v, int step)
 +static int note_sample(int note)
 +{
 +    return note >= NOTE_SAMPLE_FIRST && note <= NOTE_SAMPLE_LAST ? note - NOTE_SAMPLE_FIRST : -1;
 +}
- 
--static int step_sample(int v, int step)
++
 +static int step_sample(int v, int step, int map_on)
  {
      int pat = pk_ss_pattern();
@@ -658,6 +663,24 @@ index be4fa47..7ca9166 100644
      return c ? c - 1 : track_sample(v);
  }
  
++/* An ALGO 2 note 37..100 picked its sample. Keep that choice in the step's sample
++ * sidecar and normalize the note to 36, so ALGO 1/3 replay the same sample at its
++ * own pitch instead of reinterpreting the old note as a chromatic transposition. */
++static void bake_map_step(int pat, int v, int step)
++{
++    if (pat < 0 || pat >= NPATTERNS || step < 0 || step >= STEPS)
++        return;
++    uint8_t *blk = (uint8_t *)(uintptr_t)FW_U32((uintptr_t)fw_voice_state(v) + FW_VS_BLOCK);
++    if (!blk)
++        return;
++    uint8_t *rec = blk + FW_STEP_SIZE * step;
++    int mapped = note_sample(rec[6]);
++    if (mapped < 0)
++        return;
++    pk_ss_step_sample[pat][v][step] = (uint8_t)(mapped + 1);
++    rec[6] = 36;
++}
++
  /* the hit going out now on voice v (sequenced: its current step, else the track's sample) */
 -static void hit(int v, int sequenced)
 +static void hit(int v, int sequenced, int note)
@@ -677,12 +700,14 @@ index be4fa47..7ca9166 100644
 +    int s = mapped >= 0 ? mapped
 +          : sequenced ? step_sample(v, (int16_t)FW_U16(vs + FW_VS_STEP), map_on)
 +          : preview >= 0 ? preview : track_sample(v);
++    if (sequenced && map_on && mapped >= 0)
++        bake_map_step(pk_ss_pattern(), v, (int16_t)FW_U16(vs + FW_VS_STEP));
 +    if (roll_own[v] && roll_sample[v] < SS_SAMPLES)
 +        s = (int)roll_sample[v];              /* the ROLL replays the initial hit's sample */
      ss_out_t *o = &SS->out[v];
      plan_t p;
      p.sample = p.dir = p.rstart = p.rend = p.loop = 0;  /* (= {0} would call memset) */
-@@ -412,7 +417,7 @@ static void hit(int v, int sequenced)
+@@ -412,7 +437,7 @@ static void hit(int v, int sequenced)
          } else if (!cover && p.loop != SS_PLAY_GRAINS) {  /* not loaded: a late start, from the beginning */
              p.dir = SS_FWD;
              p.rstart = 0;
@@ -691,7 +716,7 @@ index be4fa47..7ca9166 100644
              cover = head_cover(&p);
          }                                               /* (grains wait for their window) */
      } else {
-@@ -427,6 +432,7 @@ static void hit(int v, int sequenced)
+@@ -427,6 +452,7 @@ static void hit(int v, int sequenced)
      o->rend = p.rend;
      o->a_len = a_len;
      o->cover = cover;
@@ -699,7 +724,7 @@ index be4fa47..7ca9166 100644
      dmb();
      o->gen++;
  }
-@@ -441,20 +447,116 @@ void pk_ss_send(void)
+@@ -441,20 +467,116 @@ void pk_ss_send(void)
      PK_NEXT(pk_ss_send)();
  }
  
@@ -820,7 +845,7 @@ index be4fa47..7ca9166 100644
  }
  
  /* ---- main loop: streams and prepared starts ------------------------------------------- */
-@@ -538,9 +640,9 @@ static int predict(int v, plan_t *p)
+@@ -538,9 +660,9 @@ static int predict(int v, plan_t *p)
              p2v = FW_U16((uintptr_t)lock + 2 * FW_SLOT_PARAM2);
          if (locked >> FW_SLOT_ALGO & 1)
              algo = FW_U16((uintptr_t)lock + 2 * FW_SLOT_ALGO);
@@ -833,7 +858,7 @@ index be4fa47..7ca9166 100644
      }
      if (!SS->sample[s].frames)
          return 0;
-@@ -585,8 +687,44 @@ static void prepare(int o)
+@@ -585,17 +707,97 @@ static void prepare(int o)
  /* the main loop, each pass (after the key poll) */
  void PK_NEXT(pk_ss_poll)(void);
  
@@ -878,7 +903,19 @@ index be4fa47..7ca9166 100644
      PK_NEXT(pk_ss_poll)();
      if (SS->magic != SS_MAGIC || SS->loading)
          return;
-@@ -596,6 +734,40 @@ void pk_ss_poll(void)
++    int pat = pk_ss_pattern();
++    for (int v = 0; v < TRACKS; v++) {
++        if (pk_vm_engine(v) != PK_SS_ENGINE)
++            continue;
++        const uint8_t *vs = fw_voice_state(v);
++        if (FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_ALGO) != SAMPLE_MAP)
++            continue;
++        for (int step = 0; step < STEPS; step++)
++            bake_map_step(pat, v, step);      /* also catches a note just recorded */
++    }
+     for (int o = 0; o < SS_OUTPUTS; o++) {
+         if (pk_vm_engine(o) != PK_SS_ENGINE)
+             continue;
          stream(o);
          prepare(o);
      }
@@ -919,7 +956,7 @@ index be4fa47..7ca9166 100644
  }
  
  /* ---- choices, kept with kits and patterns (the M4 host's sidecars) ---------------------- */
-@@ -605,6 +777,19 @@ uint32_t pk_ss_kit_save(int bank, int kit, uint8_t *buf, uint32_t max)
+@@ -605,6 +807,19 @@ uint32_t pk_ss_kit_save(int bank, int kit, uint8_t *buf, uint32_t max)
      (void)bank;
      if (kit < 0 || kit >= NKITS || max < TRACKS)
          return 0;
@@ -939,7 +976,7 @@ index be4fa47..7ca9166 100644
      int any = 0;
      for (int v = 0; v < TRACKS; v++)
          any |= pk_ss_kit_sample[kit][v];
-@@ -619,8 +804,10 @@ void pk_ss_kit_restore(int bank, int kit, const uint8_t *rec, uint32_t len)
+@@ -619,8 +834,10 @@ void pk_ss_kit_restore(int bank, int kit, const uint8_t *rec, uint32_t len)
      (void)bank;
      if (kit < 0 || kit >= NKITS)
          return;
@@ -951,7 +988,7 @@ index be4fa47..7ca9166 100644
  }
  
  uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
-@@ -628,6 +815,13 @@ uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
+@@ -628,6 +845,13 @@ uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
      (void)bank;
      if (idx < 0 || idx >= NPATTERNS || max < TRACKS * STEPS)
          return 0;
