@@ -10,15 +10,15 @@ firmwares non officiels compilés et des patchs sources.
 
 ## État du dépôt
 
-- Dernière **image compilée publiée ici** : `mm-snare20` dans `firmware/`.
+- Dernière **image compilée publiée ici** : `mm-snare21` dans `firmware/`.
 - Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 
 ### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
-- Tag : **`mm-snare20`**
-- Taille : 1 084 584 octets
-- SHA-256 : `8D4C6757ACA216C84DDC710F6E4FEF747B1A467C66C4B864BEC01E5CC4753524`
+- Tag : **`mm-snare21`**
+- Taille : 1 084 664 octets
+- SHA-256 : `D817CE1B9C83C5F7176506A53B3E0558156E293AFEA793101CE7537AD1C8ACE9`
 - CRC M4/M7 vérifiés au build.
 
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
@@ -28,7 +28,7 @@ Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
 
 ## RÉCAPITULATIF DES 14 MOTEURS (page engine)
 
-Colonnes 1 à 14 du build `mm-snare20`. Cliquez le nom de chaque moteur pour son
+Colonnes 1 à 14 du build `mm-snare21`. Cliquez le nom de chaque moteur pour son
 guide d’utilisation.
 
 | Colonne | Moteur | Rôle | Guide |
@@ -187,7 +187,13 @@ Lab est publié dans `voice-snare-lab/` ; l’ancien bug de lecteur muet venait 
 - `vm_note[4]` + `pk_vm_note_for()` : la note du trigger est capturée avant le
   remap et utilisée par les 8 moteurs custom (Zibens, Akords, 3-Oh, Stone, Kick
   Lab, Synth Lab, Plauksta, Zvargulis).
-- voice-3-oh : le legato/slide tient l’amplitude au lieu de s’éteindre.
+- voice-3-oh : le legato/slide tient l’amplitude. **Pseudo-legato** ajouté pour
+  les longues chaînes de slides : l’enveloppe de filtre est maintenue à un
+  plancher audible (0,60, puis 0,85 à partir du 3e slide consécutif) au lieu de
+  se fermer jusqu’au silence. Le sweep d’un slide isolé reste continu.
+  **Clavier externe** : le slide n’est déclenché que par les vélocités exactes
+  du séquenceur (80 ou 48) ; une vélocité MIDI quelconque < 96 ne coupe plus le
+  son en faux legato.
 
 ### per-track-lfo
 
@@ -270,7 +276,7 @@ Guide complet dans l’app : onglets **USER GUIDES**, **PROCESSOR & MEMORY** et
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
 été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
-`mm-snare20`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+`mm-snare21`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
 implémenté.
 
 ---
@@ -295,7 +301,7 @@ git apply ../patches/frankoooooooo-mods.patch
 
 Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
 final Step Sampler / voice map / LFO / JUMP REC. `dev/build_fixed.py` et
-`dev/last-build.json` correspondent au build `mm-snare20` ; pour reconstruire
+`dev/last-build.json` correspondent au build `mm-snare21` ; pour reconstruire
 Snare Lab, commence par générer `voice-snare-lab/src/m7/snare_samples.h` avec
 tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 `perkons-repo.json` déclare le dépôt comme source du mod `voice-snare-lab`.
@@ -304,5 +310,5 @@ tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts
 d’origine. Les images firmware officielles ne sont pas redistribuées ici.
-L’image compilée publiée `mm-snare20` (firmware non officiel dérivé de la 1.3.0)
+L’image compilée publiée `mm-snare21` (firmware non officiel dérivé de la 1.3.0)
 est fournie à titre expérimental.

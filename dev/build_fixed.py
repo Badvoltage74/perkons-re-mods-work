@@ -19,7 +19,7 @@ with open(os.path.join(HERE, "last-build.json"), encoding="utf-8") as handle:
 chosen, specs = catalog.check_selection(
     saved["options"] + saved["voices"], saved["version"], voices=saved["voices"]
 )
-tag = "mm-snare20"
+tag = "mm-snare21"
 titles = ", ".join(option["title"].lower() for option in chosen)
 print("TAG", tag, "OPTIONS", len(saved["options"]), "VOICES", len(saved["voices"]))
 
