@@ -147,47 +147,81 @@ index 7352837..0f4d3be 100644
  
      def test_other_tracks(self):
          r = Rig()
+diff --git a/per-track-lfo/README.md b/per-track-lfo/README.md
+index 5a4e9ad..6bcef78 100644
+--- a/per-track-lfo/README.md
++++ b/per-track-lfo/README.md
+@@ -27,6 +27,8 @@ with all four voices: the unit behaves as the factory firmware.
+ | clear a track (**CLEAR** + trigger), its automation (**SHIFT** + **CLEAR** + trigger) or a pattern | everything back in the main LFO, as it is set |
+ 
+ * Holding exactly the voices of an existing group edits that group.
++* Free-run RATE goes from **0.025 Hz at the minimum to 20 Hz at the maximum**;
++  with SYNC on, the synced rate is divided by four.
+ * When the selection changes, the knobs take it as the factory firmware takes a kit's
+   values: with pot catch on (config), once a knob reaches the group's value; with it off,
+   once you turn it.
 diff --git a/per-track-lfo/src/m4/per_track_lfo.c b/per-track-lfo/src/m4/per_track_lfo.c
-index 091f402..a01701b 100644
+index 091f402..675c51a 100644
 --- a/per-track-lfo/src/m4/per_track_lfo.c
 +++ b/per-track-lfo/src/m4/per_track_lfo.c
-@@ -58,9 +58,27 @@ static uint8_t *obj(int g)
+@@ -38,6 +38,7 @@ static uint8_t lfo[VOICES][FW_LFO_SIZE] __attribute__((aligned(4)));
+ static uint8_t wavetable[VOICES][FW_LFO_WAVETABLE_SIZE] __attribute__((aligned(4)));
+ static float knob[VOICES][3];       /* each group LFO's knob values (rate also for SYNC) */
+ static float out[VOICES];           /* what each voice gets this block (output x level) */
++static volatile float rate_kept;    /* the RATE value across the stock setter call */
+ static uint8_t group[VOICES];       /* each voice's group */
+ static uint8_t sel;                 /* the group the knobs edit with no trigger key held */
+ static uint8_t armed;               /* bit i: knob i has picked up the selection's value */
+@@ -58,9 +59,31 @@ static uint8_t *obj(int g)
      return g == MAIN ? main_lfo() : lfo[g - 1];
  }
  
-+/* Free-run range: 0.025 .. 20 Hz (was 0.1 .. 20). The stock rate setter has
-+ * already written the increment: rescale that real rate, so a caught kit value
-+ * follows the same curve as a moved knob. In SYNC the rate is a division,
-+ * left to the /4 in the sync tick. */
-+static void slow_rate(uint8_t *l)
++/* Free-run range: 0.025 .. 20 Hz (was 0.1 .. 20). The stock rate setter maps the
++ * knob linearly to 0.1 .. 20 Hz: compute the increment directly from the knob
++ * value, never by transforming the increment that is already there (that would
++ * compound on every poll and go negative at the minimum). In SYNC the rate is a
++ * division, left to the /4 in the sync tick. */
++static void slow_rate(uint8_t *l, float value)
 +{
 +    if (FW_U8(l + FW_LFO_SYNC))
 +        return;
 +    uint32_t den = FW_U32(l + 8);
 +    if (!den)
 +        return;
-+    float hz = FW_F32(l + FW_LFO_INC) * (float)den;
-+    hz = 0.025f + (hz - 0.1f) * (19.975f / 19.9f);
-+    FW_F32(l + FW_LFO_INC) = hz / (float)den;
++    if (value < 0.0f)
++        value = 0.0f;
++    else if (value > 1.0f)
++        value = 1.0f;
++    FW_F32(l + FW_LFO_INC) = (0.025f + 19.975f * value) / (float)den;
 +}
 +
  static void set(int i, float value, uint8_t *l)
  {
++    rate_kept = value;
      ((setter_t)setters[i])(value, l);
 +    if (i == 0)                                /* LFO 4x slower */
-+        slow_rate(l);
++        slow_rate(l, rate_kept);
  }
  
  static int held_triggers(void)
-@@ -191,6 +209,7 @@ static void knob_poll(int i, float value, uint8_t *main, setter_t next)
+@@ -190,7 +213,15 @@ static void knob_poll(int i, float value, uint8_t *main, setter_t next)
+         return;
      }
      if (sel == MAIN) {
-         next(value, main);                  /* stock */
-+        slow_rate(main);
+-        next(value, main);                  /* stock */
++        if (i == 0) {
++            float had = FW_F32(main + FW_LFO_INC);
++            rate_kept = value;
++            next(value, main);              /* stock */
++            if ((turning & 1) && FW_F32(main + FW_LFO_INC) != had)
++                slow_rate(main, rate_kept); /* only when the knob was really taken */
++        } else {
++            next(value, main);              /* stock */
++        }
          return;
      }
      /* the selection: picks the knob up (pot catch: once the knob reaches its value; else
-@@ -237,9 +256,14 @@ void PK_NEXT(pk_lf_sync_tick)(float tempo, uint8_t *lfo);
+@@ -237,9 +268,14 @@ void PK_NEXT(pk_lf_sync_tick)(float tempo, uint8_t *lfo);
  void pk_lf_sync_tick(float tempo, uint8_t *main)
  {
      PK_NEXT(pk_lf_sync_tick)(tempo, main);
@@ -202,6 +236,51 @@ index 091f402..a01701b 100644
  }
  
  float pk_lf_out_of(int v)
+diff --git a/per-track-lfo/tests/test_per_track_lfo.py b/per-track-lfo/tests/test_per_track_lfo.py
+index 50986b6..d54b920 100644
+--- a/per-track-lfo/tests/test_per_track_lfo.py
++++ b/per-track-lfo/tests/test_per_track_lfo.py
+@@ -121,17 +121,29 @@ def voice_differs(tunes, v):
+ 
+ 
+ class TestPerTrackLfo(unittest.TestCase):
+-    def test_untouched_is_stock(self):
+-        """No trigger keys held: what the voices get is what stock sends."""
+-        runs = []
+-        for mod in (False, True):
+-            r = Rig(mod)
+-            r.turn(RATE, 0.8)
+-            r.turn(LEVEL, 0.6)
+-            runs.append(r.tunes(60))
+-        self.assertEqual(runs[0], runs[1])
+-        self.assertTrue(all(len(set(t)) == 1 for t in runs[0]))     # all four voices alike
+-        self.assertGreater(len({t[0] for t in runs[0]}), 5)         # and modulated
++    def test_untouched_is_one_main_group_and_modulated(self):
++        """No trigger keys held: all four voices follow the main LFO."""
++        r = Rig()
++        r.turn(RATE, 0.8)
++        r.turn(LEVEL, 0.6)
++        t = r.tunes(60)
++        self.assertTrue(all(len(set(x)) == 1 for x in t))           # all four voices alike
++        self.assertGreater(len({x[0] for x in t}), 5)               # and modulated
++
++    def test_rate_range_and_wave_does_not_rescale_it(self):
++        """RATE alone stretches the free-run range; WAVE must not touch the increment."""
++        r = Rig()
++        def hz():
++            den = struct.unpack('<I', bytes(r.e.uc.mem_read(LFO + 8, 4)))[0]
++            return r.inc() * den
++        for rate, want in ((0.0, 0.025), (0.5, 10.0125), (1.0, 20.0)):
++            with self.subTest(rate=rate):
++                r.turn(RATE, rate)
++                r.poll(1)
++                self.assertAlmostEqual(hz(), want, places=2)
++        before = hz()
++        r.turn(WAVE, 0.7)
++        self.assertEqual(hz(), before, 'a WAVE poll must not rescale RATE')
+ 
+     def test_trigger_held_splits_that_voice(self):
+         r = Rig()
 diff --git a/voice-step-sampler/README.md b/voice-step-sampler/README.md
 index 0be7a64..5540360 100644
 --- a/voice-step-sampler/README.md
