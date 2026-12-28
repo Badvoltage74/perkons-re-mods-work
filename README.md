@@ -208,6 +208,64 @@ Lab est publié dans `voice-snare-lab/` ; l’ancien bug de lecteur muet venait 
 
 ---
 
+## UTILISATION, MÉMOIRE ET PROCESSEUR
+
+Ces conseils reprennent les guides **Processor & Memory** et **Troubleshooting**
+intégrés à Perkons Mod Matrix Desktop.
+
+### Construire et installer
+
+1. Utiliser une image officielle Pērkons HD-01 **1.3.0** comme base.
+2. Cocher les mods et moteurs dans **Perkons Mod Matrix Desktop**, puis **BUILD**.
+   La jauge MEMORY indique ce que le build consomme ; un mod qui ne tient pas ne
+   peut pas être coché.
+3. Flasher l’image générée. Le Pērkons ne change que lorsqu’une nouvelle image
+   est installée : après mise à jour d’un mod, rebuild et réinstalle.
+
+### Mémoire (gérée par le Mod Matrix)
+
+| Zone | Contenu | Place pour les mods |
+|---|---|---:|
+| MAIN | mémoire rapide du processeur de panneau : effets, pages, état | ~64 Ko |
+| VOICE | mémoire du processeur son : moteurs | ~76 Ko |
+| STORE | réglages et données sauvegardés avec kits/patterns | ~111 Ko |
+| FLASH | code des mods | 128 Ko M7 + 256 Ko M4 |
+
+Un moteur installé mais non choisi sur une voix ne consomme **pas de processeur** ;
+il prend seulement de la mémoire. Les moteurs se choisissent par kit.
+
+### Processeur (à gérer par l’utilisateur)
+
+Le processeur son calcule d’abord **voix 3 et 4**, puis **voix 1 et 2**. Une surcharge
+se manifeste d’abord par du crackle sur **voix 1 ou 2 seulement**.
+
+- Voix 1/2 : moteurs officiels et moteurs légers ; au plus **un** moteur moyen/lourd.
+- Voix 3/4 : mettre les moteurs moyens/lourds (Akords, Synth Lab, Kick Lab avec
+  effets, Step Sampler en GRAINS).
+- Éviter deux lourds sur 1/2 et quatre lourds en même temps. Le **planner** de
+  l’app permet de tester un kit.
+- Un crackle sur sons tenus très forts qui disparaît en baissant LEVEL/MASTER ou
+  le compresseur est une saturation de sortie analogique, pas une surcharge CPU.
+
+### Dépannage rapide
+
+- **Mod impossible à cocher** : manque de mémoire ou conflit de boutons — le Mod
+  Matrix indique quoi retirer.
+- **Délai > 1 minute au démarrage** avec un dossier `Samples` à la racine de la SD
+  contenant plus de 3 fichiers : firmware sans Step Sampler. Retirer/renommer le
+  dossier ou inclure Step Sampler dans le build.
+- **App Windows ne démarre pas** : extraire le ZIP puis lancer l’exe depuis le
+  dossier extrait ; si Windows SmartScreen avertit, *More info* → *Run anyway*.
+- **Premier lancement sans réseau** : le premier démarrage de l’app a besoin
+  d’Internet ; ensuite elle utilise les guides/pages de la dernière visite.
+- Problème d’app : journal `%LOCALAPPDATA%\PerkonsModMatrix\launcher.log` et
+  [issues Mod Matrix](https://github.com/remixed123/modmatrix-desktop/issues).
+
+Guide complet dans l’app : onglets **USER GUIDES**, **PROCESSOR & MEMORY** et
+**TROUBLESHOOTING**.
+
+---
+
 ## À NE PAS RÉINTÉGRER
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
