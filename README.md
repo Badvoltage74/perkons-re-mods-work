@@ -5,7 +5,7 @@ Sources et patchs des modifications réalisées sur une base officielle Pērkons
 `kiteless/perkons-re-mods`, `remixed123/perkons-re-mods`,
 `frankoooooooo/perkons-re-mods`.
 
-**Aucune image firmware n'est incluse dans ce dépôt.**
+**L’image compilée non officielle `mm-shrec3` est publiée dans `firmware/` ; l’image officielle 1.3.0 n’est pas incluse.**
 
 ## Dernière image testable
 
@@ -99,4 +99,5 @@ Le script `dev/build_fixed.py` est celui qui a construit `mm-shrec3`.
 ## Licence
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts d’origine.
-Les images firmware officielles et les images compilées ne sont pas redistribuées ici.
+Les images firmware officielles ne sont pas redistribuées ici. L’image compilée `mm-shrec3`
+(firmware non officiel dérivé de la 1.3.0) est publiée dans `firmware/` à titre expérimental.
