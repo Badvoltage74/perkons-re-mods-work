@@ -282,6 +282,41 @@ Guide complet dans l’app : onglets **USER GUIDES**, **PROCESSOR & MEMORY** et
 
 ---
 
+## BUGS ET LIMITES CONNUS — état `mm-snare24` (28 décembre 2026)
+
+Liste des points **encore ouverts ou non validés** à cette date. Les corrections
+déjà livrées ne sont pas comptées comme bugs actifs (voir le rappel en fin de
+section).
+
+### Limites fonctionnelles
+
+| Sujet | État | Détail |
+|---|---|---|
+| Reset du LFO au rebouclage | **non implémenté** | Pas encore de choix par kit « reset LFO ON / OFF » sauvegardé. Le LFO suit toujours le comportement stock (reset au reset transport et au chargement d’un kit avec SYNC). |
+| LFO — recalage de phase en SYNC | **limite connue** | Le reset de phase stock est désactivé, sinon il recadre le cycle lent au mauvais moment. Le LFO reste à la bonne fréquence (64 → 1 mesures), mais sa phase n’est plus recalée sur les temps forts ; le RESET transport/kit la remet à zéro. |
+| 3 OH — refonte de MODE | **non faite** | MODE reste waveform : 1 = saw, 2 = square, 3 = pulse étroit. Les options SUB / 5TH proposées ne sont pas dans ce build. |
+| CHAIN RECORD | **absent du build** | Plusieurs tentatives n’ont jamais été validées. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas implémenté. Voir « À NE PAS RÉINTÉGRER ». |
+| Step Sampler — snapshot RAM | **limite connue** | Le snapshot des réglages par kit/voix est en RAM et n’est **pas persistant au redémarrage** ; il est copié au save-as. Les choix de samples et les records sont, eux, sauvegardés. |
+
+### Non validé sur la machine
+
+- **Plauksta et Zvargulis** : construits et testés en émulateur, pas encore
+  entendus ni essayés sur matériel.
+- **off-grid** : rotation/copie des pas non testée sur une unité.
+- **Image `mm-snare24` en général** : validée par les tests émulateur ; pas de
+  validation matérielle exhaustive de tous les moteurs et réglages.
+
+### Corrigés, donc plus des bugs actifs
+
+- 3 OH : faux slides au clavier externe (seules les vélocités exactes 80/48
+  déclenchent un slide) ; longue chaîne de slides qui éteignait le filtre.
+- LFO FREE : minimum 0,025 Hz réellement atteint (l’incrément n’est plus
+  retransformé trois fois par tour, ni négatif).
+- LFO SYNC : plage 1 cycle/64 mesures → 1 cycle/mesure, reset de phase stock
+  neutralisé.
+
+---
+
 ## À NE PAS RÉINTÉGRER
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
