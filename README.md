@@ -12,6 +12,16 @@ Sources et patchs des modifications réalisées sur une base officielle Pērkons
 Tag : **`mm-shrec3`** — base stable `mm-audit` + réglages LFO étendus +
 enregistrement de samples depuis la page SHUFFLE.
 
+### Image compilée
+
+- Fichier : `firmware/perkons_v1.3.0-0-force.img`
+- Tag : `mm-shrec3`
+- Taille : 1 053 992 octets
+- SHA-256 : `3F053741A7A722D3B6EF852ABC6A60A6574F046204430BD7DE7D8BE232FB8725`
+
+Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
+Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
+
 ## Modifications incluses
 
 ### Voice Step Sampler

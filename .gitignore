@@ -1,4 +1,5 @@
 *.img
+!firmware/*.img
 *.zip
 __pycache__/
 *.pyc
