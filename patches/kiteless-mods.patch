@@ -203,7 +203,7 @@ index 091f402..a01701b 100644
  
  float pk_lf_out_of(int v)
 diff --git a/voice-step-sampler/README.md b/voice-step-sampler/README.md
-index 0be7a64..bc6c477 100644
+index 0be7a64..5540360 100644
 --- a/voice-step-sampler/README.md
 +++ b/voice-step-sampler/README.md
 @@ -3,8 +3,7 @@
@@ -212,7 +212,7 @@ index 0be7a64..bc6c477 100644
  and the bottom on attack it plays like the stock sampler (voice 4, ALGO 3); the other
 -positions add reverse, granular playback, start points and slices (chopping on the .WAV's
 -cue points).
-+positions add reverse, granular playback, start points and one sample per note.
++positions add granular playback, a tempo delay ROLL, start points and one sample per note.
  
  Based on official Pērkons firmware **1.3.0**. Unofficial; not affiliated with Erica Synths.
  
@@ -226,7 +226,7 @@ index 0be7a64..bc6c477 100644
  While STEP SAMPLER is installed, the stock sampler (voice 4, ALGO 3) plays its factory
  closed hat, open hat and ride.
  
-@@ -59,14 +55,20 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
+@@ -59,15 +55,21 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
  * **Copying and pasting steps** (REC with a step held, then SHIFT with steps held) carries
    the step's sample.
  
@@ -245,22 +245,37 @@ index 0be7a64..bc6c477 100644
  | **DECAY** | how long a hit rings, the same range as the stock voices |
  | **PARAM1** | grit: fully left is clean; up to 12 o'clock is 12 bit-ish; past 12 o'clock it carries on to heavy bit and rate reduction (~6-bit, ~2 kHz). With the top switch on granular: the texture (see below) |
 -| **PARAM2** | set by the bottom switch: attack, start point or slice |
+-| **ALGO** (top switch) | forward / reverse / granular (see below) |
 +| **PARAM2** | set by the bottom switch: attack (positions 1 and 3) or start point (position 2) |
- | **ALGO** (top switch) | forward / reverse / granular (see below) |
++| **ALGO** (top switch) | forward / granular / ROLL (see below) |
  | **MODE** (bottom switch) | what PARAM2 does (see below) |
  | velocity | the level, as on every voice |
-@@ -86,18 +88,24 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
+ | CUTOFF, filter switch, DRIVE, FX SEND, LEVEL | the Pērkons's analog stages, exactly as on every voice |
+@@ -77,8 +79,8 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
+ | ALGO | each hit |
+ |---|---|
+ | position 1: **forward** | plays its stretch forwards (like the stock sampler) |
+-| position 2: **reverse** | plays the same stretch backwards, from its end |
+-| position 3: **granular** | plays grains: short overlapping fragments from a 100 ms window at the start of its stretch, for as long as the hit lasts (DECAY) |
++| position 2: **granular** | plays grains: short overlapping fragments from a 100 ms window at the start of its stretch, for as long as the hit lasts (DECAY) |
++| position 3: **ROLL** | tempo delay: the first trigger starts a 4-step grid, then repeats the same sample. PARAM2 shortens the delay. The pattern triggers are ignored while the roll runs; STOP cuts it. |
+ 
+ ### MODE (bottom switch): what PARAM2 does
+ 
+@@ -86,18 +88,25 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
  |---|---|---|
  | position 1: **attack** | how quickly each hit fades in, from instant to about 2 s | the whole sample (stock voice 4) |
  | position 2: **start** | where in the sample each hit begins: fully left is the beginning | from there to the end (stock with the 'sample start' setting on) |
 -| position 3: **slice** | which slice: the WAV's cue points (up to 16), or 16 equal slices if it has none | just that slice, to the next cue point |
 +| position 3: **sample map** | how quickly each hit fades in, from instant to about 2 s | the whole sample, once: the notes choose the sample (see below) |
  
- Forward and reverse go round again if a hit is still sounding (DECAY long enough) when it
+-Forward and reverse go round again if a hit is still sounding (DECAY long enough) when it
 -reaches the end of its stretch; a slice plays once. A new hit on the voice always cuts the
 -one before.
++Forward goes round again if a hit is still sounding (DECAY long enough) when it
 +reaches the end of its stretch, except in MODE position 3 where a hit always plays the
-+whole sample once and fades out. A new hit on the voice always cuts the one before.
++whole sample once and fades out. In ROLL (ALGO 3), each hit is a one-shot and the M4
++schedules the next one. A new hit on the voice always cuts the one before.
 +SLICE is removed: there is no longer any cue or equal-slice chopping.
 +
 +**The MODE switch always wins.** Its physical position governs for attack/start/sample
@@ -281,7 +296,7 @@ index 0be7a64..bc6c477 100644
  
  * **PARAM1** sweeps the texture: fully left, tiny grains (5 ms), dense and close to the
    window's start, a buzzy, tonal sound; turning right, longer grains (up to 100 ms),
-@@ -106,8 +114,30 @@ it, however short the window.
+@@ -106,8 +115,30 @@ it, however short the window.
  * **TUNE** changes the grains' pitch without changing how long the hit lasts.
  * There's no grit in granular mode (PARAM1 is the texture).
  
@@ -346,10 +361,31 @@ index bfe000f..7b3c9c1 100644
      ss_out_t out[SS_OUTPUTS];
  } ss_ctrl_t;
 diff --git a/voice-step-sampler/src/m4/ss_m4.c b/voice-step-sampler/src/m4/ss_m4.c
-index be4fa47..4c062da 100644
+index be4fa47..22cea07 100644
 --- a/voice-step-sampler/src/m4/ss_m4.c
 +++ b/voice-step-sampler/src/m4/ss_m4.c
-@@ -299,38 +299,11 @@ typedef struct {
+@@ -40,7 +40,7 @@
+ /* switch values for panel positions 1, 2, 3 */
+ enum { POS1 = 1, POS2 = 0, POS3 = 2 };
+ /* the top switch (ALGO): how each hit plays */
+-enum { FORWARD = POS1, REVERSE = POS2, GRAINS = POS3 };
++enum { FORWARD = POS1, GRAINS = POS2, ROLL = POS3 };
+ /* the bottom switch (MODE): what PARAM2 is */
+ enum { ATTACK = POS1, START = POS2, SLICE = POS3 };
+ 
+@@ -59,6 +59,11 @@ static int bank_now;
+ static int open_sample[SS_FILES];           /* the sample each FIL has open, or -1 */
+ static uint32_t stream_gen[SS_OUTPUTS];     /* the hit each output's ring was set up for */
+ static uint8_t fired[TRACKS];               /* the sequencer's fired flags, before stock clears them */
++static uint8_t roll_on[TRACKS];             /* ALGO 3 roll is running */
++static uint8_t roll_own[TRACKS];            /* the trigger being sent is the roll's own */
++static uint8_t roll_note[TRACKS], roll_vel[TRACKS];
++static uint32_t roll_sample[TRACKS], roll_due[TRACKS];
++static uint8_t roll_was_playing;
+ 
+ /* choices: 0-63 the sample; step choices 0 = the track's, n = sample n - 1 */
+ uint8_t pk_ss_kit_sample[NKITS][TRACKS];
+@@ -299,50 +304,24 @@ typedef struct {
      uint32_t sample, dir, rstart, rend, loop;
  } plan_t;
  
@@ -387,13 +423,20 @@ index be4fa47..4c062da 100644
 - * reverse go round again while the envelope is open, except a slice */
 + * MODE 1 (attack) and MODE 3 (keyboard map / sample per note) use PARAM2 as the attack
 + * and play the whole sample once. MODE 2 uses PARAM2 as the start point and loops while
-+ * the envelope is open. ALGO: forward, reverse (the same stretch backwards), or grains
-+ * from a window of up to SS_GRAIN_FRAMES at its start. Slice mode is removed. */
++ * the envelope is open. ALGO: forward, grains (window of up to SS_GRAIN_FRAMES at
++ * its start), or roll (the M4 schedules one-shots from the original trigger).
++ * Slice mode is removed. */
  static void plan(plan_t *p, int s, int algo, int mode, uint32_t p2)
  {
      uint32_t n = SS->sample[s].frames;
-@@ -339,10 +312,7 @@ static void plan(plan_t *p, int s, int algo, int mode, uint32_t p2)
-     p->loop = algo == GRAINS ? SS_PLAY_GRAINS : mode == SLICE ? SS_PLAY_ONCE : SS_PLAY_LOOP;
++    if (algo == ROLL)
++        p2 = 0;                                  /* PARAM2 is the roll speed, not attack/start */
+     p->sample = (uint32_t)s;
+-    p->dir = algo == REVERSE ? SS_REV : SS_FWD;
+-    p->loop = algo == GRAINS ? SS_PLAY_GRAINS : mode == SLICE ? SS_PLAY_ONCE : SS_PLAY_LOOP;
++    p->dir = SS_FWD;
++    p->loop = algo == GRAINS ? SS_PLAY_GRAINS
++            : (algo == ROLL || mode == SLICE) ? SS_PLAY_ONCE : SS_PLAY_LOOP;
      p->rstart = 0;
      p->rend = n;
 -    if (mode == SLICE) {                                /* the cues, else 16 equal */
@@ -404,7 +447,7 @@ index be4fa47..4c062da 100644
          p->rstart = (uint32_t)((uint64_t)n * p2 / 4096u);
          if (p->rstart >= p->rend)
              p->rstart = p->rend ? p->rend - 1 : 0;
-@@ -380,21 +350,51 @@ int pk_ss_pattern(void)
+@@ -380,21 +359,53 @@ int pk_ss_pattern(void)
  }
  
  #define track_sample pk_ss_track_sample
@@ -416,13 +459,13 @@ index be4fa47..4c062da 100644
 + * chromatic behaviour in both modes; the other out-of-range notes keep it too. */
 +#define NOTE_SAMPLE_FIRST 37
 +#define NOTE_SAMPLE_LAST  100
- 
--static int step_sample(int v, int step)
++
 +static int note_sample(int note)
 +{
 +    return note >= NOTE_SAMPLE_FIRST && note <= NOTE_SAMPLE_LAST ? note - NOTE_SAMPLE_FIRST : -1;
 +}
-+
+ 
+-static int step_sample(int v, int step)
 +static int step_sample(int v, int step, int map_on)
  {
      int pat = pk_ss_pattern();
@@ -457,10 +500,12 @@ index be4fa47..4c062da 100644
 +    int s = mapped >= 0 ? mapped
 +          : sequenced ? step_sample(v, (int16_t)FW_U16(vs + FW_VS_STEP), map_on)
 +          : preview >= 0 ? preview : track_sample(v);
++    if (roll_own[v] && roll_sample[v] < SS_SAMPLES)
++        s = (int)roll_sample[v];              /* the ROLL replays the initial hit's sample */
      ss_out_t *o = &SS->out[v];
      plan_t p;
      p.sample = p.dir = p.rstart = p.rend = p.loop = 0;  /* (= {0} would call memset) */
-@@ -412,7 +412,7 @@ static void hit(int v, int sequenced)
+@@ -412,7 +423,7 @@ static void hit(int v, int sequenced)
          } else if (!cover && p.loop != SS_PLAY_GRAINS) {  /* not loaded: a late start, from the beginning */
              p.dir = SS_FWD;
              p.rstart = 0;
@@ -469,7 +514,7 @@ index be4fa47..4c062da 100644
              cover = head_cover(&p);
          }                                               /* (grains wait for their window) */
      } else {
-@@ -427,6 +427,7 @@ static void hit(int v, int sequenced)
+@@ -427,6 +438,7 @@ static void hit(int v, int sequenced)
      o->rend = p.rend;
      o->a_len = a_len;
      o->cover = cover;
@@ -477,7 +522,7 @@ index be4fa47..4c062da 100644
      dmb();
      o->gen++;
  }
-@@ -441,20 +442,84 @@ void pk_ss_send(void)
+@@ -441,20 +453,116 @@ void pk_ss_send(void)
      PK_NEXT(pk_ss_send)();
  }
  
@@ -527,6 +572,20 @@ index be4fa47..4c062da 100644
  /* the trigger records going to the M7 (send_triggers' ipc_send): the hits, first */
  int PK_NEXT(pk_ss_triggers)(int stream, const void *buf, int len, int type);
  
++static uint32_t roll_gap_ms(int v)
++{
++    const uint8_t *vs = fw_voice_state(v);
++    float bpm = FW_CLOCK_BPM;
++    if (bpm < 10.0f || bpm > 1000.0f)
++        bpm = 120.0f;
++    uint32_t p2 = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_PARAM2) >> 4;
++    float speed = 1.0f + 15.0f * (float)p2 / 4095.0f;
++    float ms = 60000.0f / bpm / speed;         /* quarter note, shortened by PARAM2 */
++    if (ms < 1.0f)
++        ms = 1.0f;
++    return (uint32_t)(ms + 0.5f);
++}
++
  int pk_ss_triggers(int stream, const void *buf, int len, int type)
  {
      const uint8_t *rec = buf;
@@ -542,7 +601,25 @@ index be4fa47..4c062da 100644
 +                const uint8_t *vs = fw_voice_state(v);
 +                int base_mode = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_MODE);
 +                int map_on = base_mode == SLICE;
++                int algo = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_ALGO);
++                int own = roll_own[v];
++                if (!own && algo == ROLL && roll_on[v]) {
++                    if (!rewrite)
++                        pk_copy(mapped_rec, rec, 4 * TRACKS);
++                    mapped_rec[4 * v] = 0;             /* the roll owns this voice */
++                    rewrite = 1;
++                    continue;
++                }
 +                hit(v, fired[v], note);
++                if (!own && algo == ROLL) {
++                    roll_on[v] = 1;
++                    roll_sample[v] = SS->out[v].sample;
++                    roll_note[v] = (uint8_t)note;
++                    roll_vel[v] = rec[4 * v + 3];
++                    roll_due[v] = fw_get_tick() + roll_gap_ms(v);
++                }
++                if (own)
++                    roll_own[v] = 0;
 +                /* The note chose the sample: play that sample at its own pitch
 +                 * (TUNE still changes the pitch). The stock pattern keeps the
 +                 * recorded note, so the same choice is made on playback. */
@@ -566,7 +643,7 @@ index be4fa47..4c062da 100644
  }
  
  /* ---- main loop: streams and prepared starts ------------------------------------------- */
-@@ -518,6 +583,7 @@ static int predict(int v, plan_t *p)
+@@ -518,6 +626,7 @@ static int predict(int v, plan_t *p)
      const uint8_t *seq = (const uint8_t *)(uintptr_t)FW_U32(SYM_seq_ptr);
      int algo = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_ALGO), mode = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_MODE);
      uint32_t p2v = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_PARAM2);
@@ -574,7 +651,7 @@ index be4fa47..4c062da 100644
      int s = track_sample(v);
      if (seq[FW_SEQ_PLAY] == 1) {
          const uint8_t *blk = (const uint8_t *)(uintptr_t)FW_U32((uintptr_t)vs + FW_VS_BLOCK);
-@@ -538,9 +604,8 @@ static int predict(int v, plan_t *p)
+@@ -538,9 +647,8 @@ static int predict(int v, plan_t *p)
              p2v = FW_U16((uintptr_t)lock + 2 * FW_SLOT_PARAM2);
          if (locked >> FW_SLOT_ALGO & 1)
              algo = FW_U16((uintptr_t)lock + 2 * FW_SLOT_ALGO);
@@ -586,7 +663,7 @@ index be4fa47..4c062da 100644
      }
      if (!SS->sample[s].frames)
          return 0;
-@@ -585,8 +650,44 @@ static void prepare(int o)
+@@ -585,8 +693,44 @@ static void prepare(int o)
  /* the main loop, each pass (after the key poll) */
  void PK_NEXT(pk_ss_poll)(void);
  
@@ -631,7 +708,48 @@ index be4fa47..4c062da 100644
      PK_NEXT(pk_ss_poll)();
      if (SS->magic != SS_MAGIC || SS->loading)
          return;
-@@ -605,6 +706,19 @@ uint32_t pk_ss_kit_save(int bank, int kit, uint8_t *buf, uint32_t max)
+@@ -596,6 +740,40 @@ void pk_ss_poll(void)
+         stream(o);
+         prepare(o);
+     }
++    int playing = fw_seq_play_state() == 1;
++    if (roll_was_playing && !playing) {
++        for (int v = 0; v < TRACKS; v++) {
++            if (!roll_on[v])
++                continue;
++            roll_on[v] = 0;
++            roll_own[v] = 0;
++            fw_voice_play(v, 0, roll_note[v], roll_vel[v]);
++        }
++    }
++    roll_was_playing = (uint8_t)playing;
++    uint32_t now = fw_get_tick();
++    for (int v = 0; v < TRACKS; v++) {
++        if (!roll_on[v])
++            continue;
++        const uint8_t *vs = fw_voice_state(v);
++        int algo = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_ALGO);
++        if (pk_vm_engine(v) != PK_SS_ENGINE || algo != ROLL) {
++            roll_on[v] = 0;
++            continue;
++        }
++        if ((int32_t)(now - roll_due[v]) >= 0) {
++            roll_due[v] = now + roll_gap_ms(v);
++            uint8_t rec[4 * TRACKS];
++            for (int i = 0; i < 4 * TRACKS; i++)
++                rec[i] = 0;
++            rec[4 * v] = 1;
++            rec[4 * v + 2] = roll_note[v];
++            rec[4 * v + 3] = roll_vel[v];
++            roll_own[v] = 1;
++            pk_ss_triggers(2, rec, 4 * TRACKS, 0);
++            roll_own[v] = 0;
++        }
++    }
+ }
+ 
+ /* ---- choices, kept with kits and patterns (the M4 host's sidecars) ---------------------- */
+@@ -605,6 +783,19 @@ uint32_t pk_ss_kit_save(int bank, int kit, uint8_t *buf, uint32_t max)
      (void)bank;
      if (kit < 0 || kit >= NKITS || max < TRACKS)
          return 0;
@@ -651,7 +769,7 @@ index be4fa47..4c062da 100644
      int any = 0;
      for (int v = 0; v < TRACKS; v++)
          any |= pk_ss_kit_sample[kit][v];
-@@ -619,8 +733,10 @@ void pk_ss_kit_restore(int bank, int kit, const uint8_t *rec, uint32_t len)
+@@ -619,8 +810,10 @@ void pk_ss_kit_restore(int bank, int kit, const uint8_t *rec, uint32_t len)
      (void)bank;
      if (kit < 0 || kit >= NKITS)
          return;
@@ -663,7 +781,7 @@ index be4fa47..4c062da 100644
  }
  
  uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
-@@ -628,6 +744,13 @@ uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
+@@ -628,6 +821,13 @@ uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
      (void)bank;
      if (idx < 0 || idx >= NPATTERNS || max < TRACKS * STEPS)
          return 0;
@@ -973,10 +1091,19 @@ index a7487d3..5e8696f 100644
  
  /* ---- vtable and construction --------------------------------------------------------- */
 diff --git a/voice-step-sampler/tests/test_step_sampler.py b/voice-step-sampler/tests/test_step_sampler.py
-index 4fdb219..8ec63ab 100644
+index 4fdb219..558a8f4 100644
 --- a/voice-step-sampler/tests/test_step_sampler.py
 +++ b/voice-step-sampler/tests/test_step_sampler.py
-@@ -362,26 +362,19 @@ class TestHits(Base):
+@@ -23,7 +23,7 @@ import ss_layout as L  # noqa: E402
+ from perkons.voicemap import remap  # noqa: E402
+ 
+ POS1, POS2, POS3 = 1, 0, 2                  # switch values for panel positions 1, 2, 3
+-FWD, REV, GRAINS = POS1, POS2, POS3         # ALGO (the top switch): how it plays
++FWD, GRAINS, ROLL = POS1, POS2, POS3        # ALGO (the top switch): how it plays
+ ATTACK, START, SLICE = POS1, POS2, POS3     # MODE (the bottom switch): what PARAM2 is
+ DRONE = 4095
+ VS_VALUE, VS_BASE = 0x50, 0x6a              # voice_state: the values playing, the knobs
+@@ -362,58 +362,47 @@ class TestHits(Base):
          self.hit(self.r)
          self.assertEqual(self.out('rstart', 'rend', 'src', 'a_len'), (20000, 40000, L.SRC_NEXT, L.NEXT_FRAMES))
  
@@ -1008,20 +1135,25 @@ index 4fdb219..8ec63ab 100644
 -        self.poll(self.r)
 -        self.hit(self.r)
 -        self.assertEqual(self.out('rstart', 'rend'), (7500, 10000))
-+                self.assertEqual(self.out('sample', 'rstart', 'rend', 'loop'),
-+                                 (1, 0, 9000, L.PLAY_ONCE))
- 
-     def test_reverse_from_the_end_of_its_stretch(self):
-         self.knobs(self.r, p2=0, mode=ATTACK, algo=REV)
-@@ -394,20 +387,10 @@ class TestHits(Base):
-         got = struct.unpack('<8h', bytes(self.r.e.uc.mem_read(L.nextbuf(0), 16)))
-         self.assertEqual(list(got), self.data[39999:39991:-1])
- 
+-
+-    def test_reverse_from_the_end_of_its_stretch(self):
+-        self.knobs(self.r, p2=0, mode=ATTACK, algo=REV)
+-        self.hit(self.r)                                      # its end (40000) isn't in the head: late
+-        self.assertEqual(self.out('dir', 'rstart'), (L.FWD, 0))
+-        self.knobs(self.r, p2=0, mode=ATTACK, algo=REV, playing=False)
+-        self.poll(self.r)                                     # prepared: the last frames, reversed
+-        self.hit(self.r)
+-        self.assertEqual(self.out('dir', 'src', 'rend'), (L.REV, L.SRC_NEXT, 40000))
+-        got = struct.unpack('<8h', bytes(self.r.e.uc.mem_read(L.nextbuf(0), 16)))
+-        self.assertEqual(list(got), self.data[39999:39991:-1])
+-
 -    def test_late_slice_plays_the_first_cut(self):
 -        self.knobs(self.r, p2=2048, mode=SLICE)              # 16 equal: 20000-22500, not prepared
 -        self.hit(self.r)
 -        self.assertEqual(self.out('rstart', 'rend', 'loop'), (0, 2500, L.PLAY_ONCE))
--
++                self.assertEqual(self.out('sample', 'rstart', 'rend', 'loop'),
++                                 (1, 0, 9000, L.PLAY_ONCE))
+ 
      def test_grains_take_a_window_from_the_position(self):
          self.knobs(self.r, p2=2048, algo=GRAINS, mode=START)
          self.hit(self.r)
@@ -1034,8 +1166,47 @@ index 4fdb219..8ec63ab 100644
  
      def test_other_voices_left_alone(self):
          g = self.r.v.r(1, 'gen')
-@@ -463,11 +446,11 @@ class TestStream(Base):
-         want = [data[29999 - t % 1875] for t in range(frm, to)]     # backwards, round and round
+         self.hit(self.r, voices=(1,))
+         self.assertEqual(self.r.v.r(1, 'gen'), g)
+ 
++    def test_roll_schedules_its_own_hits_and_ignores_input_triggers(self):
++        r = self.r
++        tick = [0]
++        r.e.stub(r.sym.fn['hal_get_tick'], lambda *a: tick[0])
++        self.knobs(r, p2=0, mode=ATTACK, algo=ROLL)
++        self.hit(r)
++        gen0 = r.v.r(0, 'gen')
++        sample0 = r.v.r(0, 'sample')
++        self.hit(r)                                           # pattern trigger during the roll
++        self.assertEqual(r.v.r(0, 'gen'), gen0, 'a retrigger does not restart the roll')
++        tick[0] = 1_000_000
++        self.poll(r)
++        self.assertEqual(r.v.r(0, 'gen'), gen0 + 1, 'the roll sent its own hit')
++        self.assertEqual(r.v.r(0, 'sample'), sample0, 'the roll replays the same sample')
++        self.poll(r)
++        self.assertEqual(r.v.r(0, 'gen'), gen0 + 1, 'only one hit per due time')
++
+ 
+ class TestStream(Base):
+     def test_ring_follows_the_tape_and_the_reader(self):
+@@ -446,9 +435,9 @@ class TestStream(Base):
+         data = pattern(30000)
+         r = self.m4({'SAMPLES/1.wav': L.wav(data)})
+         p2 = 3840                                             # start point 28125: the last 1875 frames
+-        self.knobs(r, p2=p2, mode=START, algo=REV)
++        self.knobs(r, p2=p2, mode=START, algo=FWD)
+         self.hit(r)                                           # late (not prepared): from the beginning
+-        self.knobs(r, p2=p2, mode=START, algo=REV, playing=False)
++        self.knobs(r, p2=p2, mode=START, algo=FWD, playing=False)
+         self.poll(r)
+         self.hit(r)                                           # prepared
+         v = r.v
+@@ -460,14 +449,14 @@ class TestStream(Base):
+         frm, to = v.r(0, 'ring_from'), v.r(0, 'ring_to')
+         self.assertEqual(frm, 1875, 'after the prepared start (the whole stretch)')
+         self.assertGreater(to, 2 * 1875)
+-        want = [data[29999 - t % 1875] for t in range(frm, to)]     # backwards, round and round
++        want = [data[28125 + t % 1875] for t in range(frm, to)]     # forward, round and round
          self.assertEqual([ring[t % L.RING_FRAMES] for t in range(frm, to)], want)
  
 -    def test_a_slice_and_a_granular_window_stream_once(self):
@@ -1048,7 +1219,16 @@ index 4fdb219..8ec63ab 100644
              with self.subTest(algo=algo, mode=mode):
                  self.knobs(r, p2=p2, algo=algo, mode=mode)
                  self.hit(r)
-@@ -522,7 +505,7 @@ class TestPage(Base):
+@@ -479,7 +468,7 @@ class TestStream(Base):
+                 frm = v.r(0, 'ring_from')
+                 ring = struct.unpack(f'<{L.RING_FRAMES}h', bytes(r.e.uc.mem_read(L.ringbuf(0), 2 * L.RING_FRAMES)))
+                 rstart, rend = v.r(0, 'rstart'), v.r(0, 'rend')
+-                frames = range(rend - 1, rstart - 1, -1) if algo == REV else range(rstart, rend)
++                frames = range(rstart, rend)
+                 self.assertEqual([ring[t % L.RING_FRAMES] for t in range(frm, length)],
+                                  [data[f] for f in list(frames)[frm:length]])
+ 
+@@ -522,7 +511,7 @@ class TestPage(Base):
          r.e.call(r.sym.fn['apply_mode'], max_insns=5_000_000)
          self.assertEqual(r.mode(), SHUFFLE_PAGE)
  
@@ -1057,7 +1237,7 @@ index 4fdb219..8ec63ab 100644
          self.open_page(3, 7)
          self.r.e.stub(self.r.sym.fn['key_held_ms'], lambda *a: 50)   # a tap: it stays
          self.r.event(SHUFFLE, False)
-@@ -531,11 +514,23 @@ class TestPage(Base):
+@@ -531,11 +520,23 @@ class TestPage(Base):
              self.r.event(k, False)
          self.r.press(4)                                       # sample 5
          self.assertEqual((self.choice(0, 3), self.choice(0, 7), self.choice(0, 4)), (5, 5, 0))

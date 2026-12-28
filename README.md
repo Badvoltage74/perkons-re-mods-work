@@ -10,19 +10,46 @@ firmwares non officiels compilés et des patchs sources.
 
 ## État du dépôt
 
-- Dernière **image compilée publiée ici** : `mm-snare19` dans `firmware/`.
+- Dernière **image compilée publiée ici** : `mm-snare20` dans `firmware/`.
 - Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 
 ### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
-- Tag : **`mm-snare19`**
-- Taille : 1 083 984 octets
-- SHA-256 : `FA9491D64FDB2F3182AB6C3E7308233854D57C2F60E4A43D183D2311B41FF507`
+- Tag : **`mm-snare20`**
+- Taille : 1 084 584 octets
+- SHA-256 : `8D4C6757ACA216C84DDC710F6E4FEF747B1A467C66C4B864BEC01E5CC4753524`
 - CRC M4/M7 vérifiés au build.
 
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
 Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
+
+---
+
+## RÉCAPITULATIF DES 14 MOTEURS (page engine)
+
+Colonnes 1 à 14 du build `mm-snare20`. Cliquez le nom de chaque moteur pour son
+guide d’utilisation.
+
+| Colonne | Moteur | Rôle | Guide |
+|---|---|---|---|
+| 1 | Stock 1 | Fold Drum 1 / Wavetable / Simple | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
+| 2 | Stock 2 | Fold Drum 2 / Wavetable / Complex | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
+| 3 | Stock 3 | Resonant drums / Slap / Karplus–Chord | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
+| 4 | Stock 4 | Noise hat / Noise–tone / Acoustic hats | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
+| 5 | [Step Sampler](https://github.com/kiteless/perkons-re-mods/blob/main/voice-step-sampler/README.md) | voix sample — FWD, GRAINS, ROLL ; MODE attack / start / sample map | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-step-sampler/README.md) |
+| 6 | [Stone](https://github.com/kiteless/perkons-re-mods/blob/main/voice-stone/README.md) | pad en quintes + tape delay synchronisé | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-stone/README.md) |
+| 7 | [Zibens](https://github.com/kiteless/perkons-re-mods/blob/main/voice-zibens/README.md) | saw résonant, PWM, sinus wavefolded | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-zibens/README.md) |
+| 8 | [3 OH](https://github.com/remixed123/perkons-re-mods/blob/main/voice-3-oh/README.md) | voix acid / filtre diode ladder | [guide](https://github.com/remixed123/perkons-re-mods/blob/main/voice-3-oh/README.md) |
+| 9 | [Akords](https://github.com/remixed123/perkons-re-mods/blob/main/voice-akords/README.md) | synthé d’accords et progressions | [guide](https://github.com/remixed123/perkons-re-mods/blob/main/voice-akords/README.md) |
+| 10 | [Kick Lab](https://github.com/remixed123/perkons-re-mods/blob/main/voice-kick-lab/README.md) | kick synthétique (corps, drive, delay, bruit) | [guide](https://github.com/remixed123/perkons-re-mods/blob/main/voice-kick-lab/README.md) |
+| 11 | [Synth Lab](https://github.com/remixed123/perkons-re-mods/blob/main/voice-synth-lab/README.md) | synthé mono 3 oscillateurs, presets | [guide](https://github.com/remixed123/perkons-re-mods/blob/main/voice-synth-lab/README.md) |
+| 12 | [Plauksta](https://github.com/frankoooooooo/perkons-re-mods/blob/main/voice-plauksta/README.md) | congas, membrane, tabla | [guide](https://github.com/frankoooooooo/perkons-re-mods/blob/main/voice-plauksta/README.md) |
+| 13 | [Zvargulis](https://github.com/frankoooooooo/perkons-re-mods/blob/main/voice-zvargulis/README.md) | hi-hats 808 / 909 / CR-78 | [guide](https://github.com/frankoooooooo/perkons-re-mods/blob/main/voice-zvargulis/README.md) |
+| 14 | [Snare Lab](voice-snare-lab/README.md) | 3 samples — DRY / DUB / ROLL | [guide](voice-snare-lab/README.md) |
+
+Pour choisir un moteur : **KIT + MOD** ouvre la page engine, puis appuyer sur la
+colonne du moteur dans la rangée de la voix. Voir le [guide voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md).
 
 ---
 
@@ -42,6 +69,10 @@ Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
 - **Le MODE physique gagne** : les locks MODE laissés dans un pas sont ignorés.
   On ne reste pas bloqué dans l’ancien mappage après un changement de switch.
 - **SLICE est supprimé**. Il n’y a plus de cues ni de découpage en parts égales.
+- **ALGO (switch du haut) : 1 = FWD, 2 = GRAINS, 3 = ROLL**. REV est retiré.
+  En ROLL, le premier trigger lance un délai de 4 pas (5 → 9 → 13 → 1) ; les
+  triggers du séquenceur sont ensuite ignorés, PARAM2 raccourcit le délai et
+  STOP coupe le roll.
 
 ### Samples et choix
 
@@ -181,7 +212,7 @@ Lab est publié dans `voice-snare-lab/` ; l’ancien bug de lecteur muet venait 
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
 été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
-`mm-snare19`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+`mm-snare20`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
 implémenté.
 
 ---
@@ -206,7 +237,7 @@ git apply ../patches/frankoooooooo-mods.patch
 
 Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
 final Step Sampler / voice map / LFO / JUMP REC. `dev/build_fixed.py` et
-`dev/last-build.json` correspondent au build `mm-snare19` ; pour reconstruire
+`dev/last-build.json` correspondent au build `mm-snare20` ; pour reconstruire
 Snare Lab, commence par générer `voice-snare-lab/src/m7/snare_samples.h` avec
 tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 `perkons-repo.json` déclare le dépôt comme source du mod `voice-snare-lab`.
@@ -215,5 +246,5 @@ tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts
 d’origine. Les images firmware officielles ne sont pas redistribuées ici.
-L’image compilée publiée `mm-snare19` (firmware non officiel dérivé de la 1.3.0)
+L’image compilée publiée `mm-snare20` (firmware non officiel dérivé de la 1.3.0)
 est fournie à titre expérimental.
