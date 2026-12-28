@@ -10,15 +10,15 @@ firmwares non officiels compilés et des patchs sources.
 
 ## État du dépôt
 
-- Dernière **image compilée publiée ici** : `mm-snare24` dans `firmware/`.
+- Dernière **image compilée publiée ici** : `mm-snare25` dans `firmware/`.
 - Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 
 ### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
-- Tag : **`mm-snare24`**
-- Taille : 1 084 800 octets
-- SHA-256 : `21319B86465AB25758643AA87C99F857A9AE25812C7CB72D1D448D9F10314457`
+- Tag : **`mm-snare25`**
+- Taille : 1 084 672 octets
+- SHA-256 : `826B11FBBCED29E656023B82BBC814D543186B71CF3E277B4AB1B58BE2B3901F`
 - CRC M4/M7 vérifiés au build.
 
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
@@ -28,7 +28,7 @@ Non affilié à Erica Synths. Sauvegarder la carte SD avant de flasher.
 
 ## RÉCAPITULATIF DES 14 MOTEURS (page engine)
 
-Colonnes 1 à 14 du build `mm-snare24`. Cliquez le nom de chaque moteur pour son
+Colonnes 1 à 14 du build `mm-snare25`. Cliquez le nom de chaque moteur pour son
 guide d’utilisation.
 
 | Colonne | Moteur | Rôle | Guide |
@@ -37,7 +37,7 @@ guide d’utilisation.
 | 2 | Stock 2 | Fold Drum 2 / Wavetable / Complex | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
 | 3 | Stock 3 | Resonant drums / Slap / Karplus–Chord | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
 | 4 | Stock 4 | Noise hat / Noise–tone / Acoustic hats | [voice-map](https://github.com/kiteless/perkons-re/blob/main/docs/voice-map.md) |
-| 5 | [Step Sampler](https://github.com/kiteless/perkons-re-mods/blob/main/voice-step-sampler/README.md) | voix sample — FWD, GRAINS, ROLL ; MODE attack / start / sample map | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-step-sampler/README.md) |
+| 5 | [Step Sampler](https://github.com/kiteless/perkons-re-mods/blob/main/voice-step-sampler/README.md) | voix sample — FWD, SAMPLE MAP, ROLL ; MODE attack / start | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-step-sampler/README.md) |
 | 6 | [Stone](https://github.com/kiteless/perkons-re-mods/blob/main/voice-stone/README.md) | pad en quintes + tape delay synchronisé | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-stone/README.md) |
 | 7 | [Zibens](https://github.com/kiteless/perkons-re-mods/blob/main/voice-zibens/README.md) | saw résonant, PWM, sinus wavefolded | [guide](https://github.com/kiteless/perkons-re-mods/blob/main/voice-zibens/README.md) |
 | 8 | [3 OH](https://github.com/remixed123/perkons-re-mods/blob/main/voice-3-oh/README.md) | voix acid / filtre diode ladder | [guide](https://github.com/remixed123/perkons-re-mods/blob/main/voice-3-oh/README.md) |
@@ -57,21 +57,23 @@ colonne du moteur dans la rangée de la voix. Voir le [guide voice-map](https://
 
 ### Modes et transposition
 
-- **MODE position 1 = ATTACK** et **position 2 = START** : mode chromatique.
-  La note transposée est celle du trigger/step enregistré ; la note 36 est la
-  référence (un demi-ton par écart de note).
-- **MODE position 3 = sample map** : les notes 37 à 100 choisissent directement
-  les samples 1 à 64 ; ces notes ne transposent pas le sample. La note 36 et les
-  notes hors plage gardent le sample du pas ou de la piste.
+- **ALGO (switch du haut) : 1 = FWD, 2 = SAMPLE MAP (un sample par note), 3 = ROLL**.
+  En ALGO 1 ou 3 : mode chromatique, la note enregistrée transpose le sample (note
+  36 = référence, un demi-ton par écart).
+- **ALGO 2 = sample map** : les notes 37 à 100 choisissent directement les samples
+  1 à 64 ; ces notes ne transposent pas le sample. La note 36 et les notes hors
+  plage gardent le sample du pas ou de la piste. Le sample choisi joue entier, une fois.
+- **MODE (switch du bas) = PARAM2 seulement** : 1 = ATTACK, 2 = START (point de
+  départ), 3 = ATTACK (comme 1). Le MODE ne choisit plus le sample.
 - La note de déclenchement est portée par le canal séparé `hit_note` (M4 → M7),
   et non par le champ `note` de la voix, qui peut être périmé. Une note
   enregistrée dans le séquenceur est donc relue par la voix Step Sampler.
-- **Le MODE physique gagne** : les locks MODE laissés dans un pas sont ignorés.
-  On ne reste pas bloqué dans l’ancien mappage après un changement de switch.
-- **SLICE est supprimé**. Il n’y a plus de cues ni de découpage en parts égales.
-- **ALGO (switch du haut) : 1 = FWD, 2 = GRAINS, 3 = ROLL**. REV est retiré.
-  En ROLL, le premier trigger lance un délai de 4 pas (5 → 9 → 13 → 1) ; les
-  triggers du séquenceur sont ensuite ignorés, PARAM2 raccourcit le délai et
+- **Le MODE physique gagne** pour attack/start : les locks MODE laissés dans un pas
+  sont ignorés. Le sample map dépend d’ALGO (ses locks ALGO restent actifs).
+- **SLICE et GRAINS sont retirés des switches**. Plus de cues ni de découpage, et
+  plus de lecture granulaire sur ALGO 2.
+- **En ROLL (ALGO 3)**, le premier trigger lance un délai de 4 pas (5 → 9 → 13 → 1) ;
+  les triggers du séquenceur sont ensuite ignorés, PARAM2 raccourcit le délai et
   STOP coupe le roll.
 
 ### Samples et choix
@@ -88,6 +90,8 @@ colonne du moteur dans la rangée de la voix. Voir le [guide voice-map](https://
   sont rejetés.
 - **REC + bouton sample dans SHUFFLE** écrit le sample choisi dans le pas courant
   (note 37–100, step ON, vélocité 127) et écrit aussi le choix par pas.
+  Ces notes ne choisissent un sample qu’en **ALGO 2** ; en ALGO 1 ou 3, elles
+  transposent le sample choisi.
   Arrêté : jump direct au pas écrit ; en lecture : pas courant avec arrondi au
   demi-pas. Les flags REC clavier/MIDI sont pris en compte.
 - L’audition SHUFFLE joue le sample du bouton sans modifier le sample de piste.
@@ -99,17 +103,16 @@ colonne du moteur dans la rangée de la voix. Voir le [guide voice-map](https://
 - Snapshot RAM des réglages par kit/voix, copié en save-as. Il n’est **pas**
   persistant au redémarrage.
 - Anti-clic au retrigger : micro-crossfade de **1 ms**.
-- Mode 3 : attaque réglée par PARAM2 ; le sample entier joue une fois.
-- PARAM2 = attaque en MODE 1/3, point de départ en MODE 2.
+- ALGO 2 : la note choisit le sample, qui joue entier une fois. PARAM2 = attaque
+  en MODE 1/3, point de départ en MODE 2.
 
 ### Tests Step Sampler
 
-- `test_step_sampler` : **33/33 OK**
-- `test_step_sampler_extras` : **12/12 OK** (après nettoyage des 9 échecs de
-  tests hérités de l’ancienne sémantique SLICE)
-- Couverture ajoutée : note chromatique, note 37 → sample 1, priorité du MODE
-  physique, choix pas → piste via TRIGGER+SHUFFLE, save-as, records stock
-  absents/hors bornes, nettoyage CLEAR+trigger.
+- Les deux suites Step Sampler : **46/46 OK**.
+- Couverture ajoutée : ALGO 2 note 37 → sample 1 et note 38 → sample 2, lecture
+  une fois, MODE 2 = start point en sample map, MODE 3 = attack sans mapping,
+  note chromatique hors ALGO 2, priorité du MODE physique, choix pas → piste via
+  TRIGGER+SHUFFLE, save-as, records stock absents/hors bornes, CLEAR+trigger.
 
 ---
 
@@ -257,7 +260,7 @@ se manifeste d’abord par du crackle sur **voix 1 ou 2 seulement**.
 
 - Voix 1/2 : moteurs officiels et moteurs légers ; au plus **un** moteur moyen/lourd.
 - Voix 3/4 : mettre les moteurs moyens/lourds (Akords, Synth Lab, Kick Lab avec
-  effets, Step Sampler en GRAINS).
+  effets, Step Sampler).
 - Éviter deux lourds sur 1/2 et quatre lourds en même temps. Le **planner** de
   l’app permet de tester un kit.
 - Un crackle sur sons tenus très forts qui disparaît en baissant LEVEL/MASTER ou
@@ -282,7 +285,7 @@ Guide complet dans l’app : onglets **USER GUIDES**, **PROCESSOR & MEMORY** et
 
 ---
 
-## BUGS ET LIMITES CONNUS — état `mm-snare24` (28 décembre 2026)
+## BUGS ET LIMITES CONNUS — état `mm-snare25` (28 décembre 2026)
 
 Liste des points **encore ouverts ou non validés** à cette date. Les corrections
 déjà livrées ne sont pas comptées comme bugs actifs (voir le rappel en fin de
@@ -303,7 +306,7 @@ section).
 - **Plauksta et Zvargulis** : construits et testés en émulateur, pas encore
   entendus ni essayés sur matériel.
 - **off-grid** : rotation/copie des pas non testée sur une unité.
-- **Image `mm-snare24` en général** : validée par les tests émulateur ; pas de
+- **Image `mm-snare25` en général** : validée par les tests émulateur ; pas de
   validation matérielle exhaustive de tous les moteurs et réglages.
 
 ### Corrigés, donc plus des bugs actifs
@@ -314,6 +317,8 @@ section).
   retransformé trois fois par tour, ni négatif).
 - LFO SYNC : plage 1 cycle/64 mesures → 1 cycle/mesure, reset de phase stock
   neutralisé.
+- Step Sampler : **ALGO 2 = SAMPLE MAP** (un sample par note), GRAINS retiré,
+  MODE 3 redevient attack, MODE 2 = point de départ.
 
 ---
 
@@ -321,7 +326,7 @@ section).
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
 été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
-`mm-snare24`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+`mm-snare25`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
 implémenté.
 
 ---
@@ -346,7 +351,7 @@ git apply ../patches/frankoooooooo-mods.patch
 
 Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
 final Step Sampler / voice map / LFO / JUMP REC. `dev/build_fixed.py` et
-`dev/last-build.json` correspondent au build `mm-snare24` ; pour reconstruire
+`dev/last-build.json` correspondent au build `mm-snare25` ; pour reconstruire
 Snare Lab, commence par générer `voice-snare-lab/src/m7/snare_samples.h` avec
 tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 `perkons-repo.json` déclare le dépôt comme source du mod `voice-snare-lab`.
@@ -355,5 +360,5 @@ tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts
 d’origine. Les images firmware officielles ne sont pas redistribuées ici.
-L’image compilée publiée `mm-snare24` (firmware non officiel dérivé de la 1.3.0)
+L’image compilée publiée `mm-snare25` (firmware non officiel dérivé de la 1.3.0)
 est fournie à titre expérimental.
