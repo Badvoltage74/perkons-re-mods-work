@@ -21,8 +21,8 @@ samples in the firmware (no SD card sample files): Clap, Rim and Snare.
 
 The samples were converted to mono 16-bit, 12 kHz, normalised and trimmed:
 Clap 0.48 s, Rim 0.40 s, Snare 0.238 s (with a 20 ms fade).
-They come from the user's local TR-808/Zenhiser library and are **not included**
-in this repository. Generate `src/m7/snare_samples.h` from your own WAV files:
+They are included in this repository under the neutral names **Clap, Rim, Snare**,
+provided by the author for this project. To rebuild the header from other WAV files:
 
 ```sh
 python tools/make_snare_samples.py --clap CLAP.wav --rim RIM.wav --snare SNARE.wav

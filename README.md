@@ -10,23 +10,15 @@ firmwares non officiels compilés et des patchs sources.
 
 ## État du dépôt
 
-- Dernier **binaire publié ici** : `mm-shrec3` dans `firmware/`.
-- Dernier **build de travail local** : `mm-snare19` (inclut aussi Snare Lab et ses
-  samples locaux ; ce binaire **n’est pas publié dans ce dépôt**, voir plus bas).
+- Dernière **image compilée publiée ici** : `mm-snare19` dans `firmware/`.
+- Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 
 ### Image compilée publiée
 
 - Fichier : `firmware/perkons_v1.3.0-0-force.img`
-- Tag : `mm-shrec3`
-- Taille : 1 053 992 octets
-- SHA-256 : `3F053741A7A722D3B6EF852ABC6A60A6574F046204430BD7DE7D8BE232FB8725`
-
-### Dernier build local (non publié)
-
 - Tag : **`mm-snare19`**
 - Taille : 1 083 984 octets
 - SHA-256 : `FA9491D64FDB2F3182AB6C3E7308233854D57C2F60E4A43D183D2311B41FF507`
-- Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 - CRC M4/M7 vérifiés au build.
 
 Firmware **non officiel**, dérivé de la version officielle Pērkons HD-01 1.3.0.
@@ -118,9 +110,9 @@ synthétiques précédentes par **trois samples courts embarqués** :
 
 | MODE (switch du bas) | Sample |
 |---|---|
-| 1 | Clap 808 |
-| 2 | Rimshot 808 |
-| 3 | Snare (sample Zenhiser fourni) |
+| 1 | Clap |
+| 2 | Rim |
+| 3 | Snare |
 
 ### ALGO (switch du haut)
 
@@ -150,12 +142,10 @@ Le moteur a démarré en synthèse puis a été remplacé par ce lecteur de samp
 Lab est publié dans `voice-snare-lab/` ; l’ancien bug de lecteur muet venait de
 `sm_pos` déclaré `uint32_t` au lieu de `float` — corrigé.
 
-> **Samples non publiés.** Les échantillons Clap/Rim viennent de la bibliothèque
-> TR-808 locale de l’auteur et le sample Snare est un fichier Zenhiser ; ils ne
-> sont pas redistribués sur GitHub. Le dépôt publie le code du moteur et un
-> générateur (`voice-snare-lab/tools/make_snare_samples.py`) : fournis tes trois
-> WAV pour générer `src/m7/snare_samples.h`. L’image publiée `mm-shrec3` ne les
-> contient pas ; seule l’image locale `mm-snare19` les inclut.
+> **Samples inclus et renommés.** Les trois échantillons sont publiés sous les
+> noms neutres **Clap, Rim et Snare**, avec l’autorisation de leur fournisseur.
+> Le header est dans `voice-snare-lab/src/m7/snare_samples.h` ; le générateur
+> (`voice-snare-lab/tools/make_snare_samples.py`) permet de les reconstruire.
 
 ---
 
@@ -225,5 +215,5 @@ tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
 
 Les patchs modifient des projets tiers ; se référer aux licences des dépôts
 d’origine. Les images firmware officielles ne sont pas redistribuées ici.
-L’image compilée publiée `mm-shrec3` (firmware non officiel dérivé de la 1.3.0)
+L’image compilée publiée `mm-snare19` (firmware non officiel dérivé de la 1.3.0)
 est fournie à titre expérimental.
