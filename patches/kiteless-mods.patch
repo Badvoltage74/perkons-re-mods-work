@@ -1,0 +1,1009 @@
+diff --git a/off-grid/README.md b/off-grid/README.md
+index d2180a4..4ec6681 100644
+--- a/off-grid/README.md
++++ b/off-grid/README.md
+@@ -26,6 +26,26 @@ The two halves are switched on separately, so you can have either or both.
+ 
+ Record as usual: press **REC** while the pattern plays, and tap the **trigger keys** or play notes into **MIDI in**.
+ 
++### Jump rec: step-record while stopped
++
++With the sequencer **stopped** and **REC** on, each note you play records the
++**current step** of its track and the track's step cursor moves to the next step
++automatically (wrapping after step 16). This is a classic step-record mode:
++
++* a trigger key writes that voice's step (note 36, velocity 127);
++* a MIDI note writes its note and velocity (MIDI velocity setting, as usual);
++* each new note goes to the next step, so you can enter a kick or a sample line
++  note by note without pressing PLAY;
++* the cursor is the sequencer's own step position (`VS_STEP`): the step LEDs show
++  where you are and PLAY starts from there. Use RESET or set the cursor back to
++  step 1 if you want to play from the beginning;
++* holding a step key keeps the stock step-hold behaviour (and the SHUFFLE page);
++  jump rec only acts when no step is held. Combined keys (SHIFT, CLEAR, KIT, MOD,
++  SYNC, PATTERN, SHUFFLE + trigger) are left to their normal function.
++
++Jump rec is active even with off-grid recording switched off. While playing, the
++normal (on-grid or off-grid) recording above is used.
++
+ * Each hit goes into the nearest step, as on the factory firmware, but at the moment you played it:
+   * in the first part of a step (up to about halfway), into that step, late by how far into it you played;
+   * after that, into the next step, early by how far before it you played.
+diff --git a/off-grid/mod.json b/off-grid/mod.json
+index c19c164..0c314ef 100644
+--- a/off-grid/mod.json
++++ b/off-grid/mod.json
+@@ -3,7 +3,7 @@
+     {
+       "id": "off-grid",
+       "title": "OFF-GRID",
+-      "summary": "PLAY STEPS OFF THE GRID: THE TRIGGER KEYS AND MIDI NOTES RECORD YOUR HITS EARLY OR LATE, AS PLAYED (CONFIG ROW 3 STEP 13), AND HOLD A STEP + TURN TEMPO TO MOVE IT EARLY OR LATE (CONFIG ROW 3 STEP 12).",
++      "summary": "PLAY STEPS OFF THE GRID (CONFIG ROW 3 STEP 13), MOVE STEPS WITH TEMPO (ROW 3 STEP 12), AND JUMP REC: WITH THE SEQUENCER STOPPED AND REC ON, EACH NOTE FILLS THE CURRENT STEP THEN MOVES ON.",
+       "patches": [
+         "off_grid"
+       ],
+diff --git a/off-grid/src/m4/record.c b/off-grid/src/m4/record.c
+index 4632d5c..884a097 100644
+--- a/off-grid/src/m4/record.c
++++ b/off-grid/src/m4/record.c
+@@ -28,6 +28,45 @@ static uint8_t *step_rec(uint8_t *vs, int step)
+     return (uint8_t *)(uintptr_t)FW_U32(vs + FW_VS_BLOCK) + step * FW_STEP_SIZE;
+ }
+ 
++/* JUMP REC: the sequencer is stopped and REC is on. A note writes the track's current
++ * step, then the track's step cursor moves one step on. Nothing is recorded while a step
++ * key is held: that keeps the stock step-hold editing and the SHUFFLE page untouched. */
++static int jr_ready(void)
++{
++    return FW_U8(SYM_rec_flags + FW_REC_ON) && fw_seq_play_state() == 0 && !fw_steps_held();
++}
++
++static void jr_write(int track, int note, int vel)
++{
++    uint8_t *vs = fw_voice_state(track);
++    int step = (int16_t)FW_U16(vs + FW_VS_STEP);
++    if (step < 0 || step >= FW_STEPS)
++        step = 0;
++    uint8_t *rec = step_rec(vs, step);
++    rec[0] = 1;
++    if (note >= 0)
++        rec[6] = (uint8_t)note;
++    rec[7] = (uint8_t)vel;
++    int next = step + 1;
++    if (next >= FW_STEPS)
++        next = 0;
++    *(volatile uint16_t *)(vs + FW_VS_STEP) = (uint16_t)next;
++    *(volatile uint16_t *)(vs + FW_VS_NEXT) = (uint16_t)next;
++}
++
++/* a trigger key that is really a trigger (no combination key held) */
++static int jr_key_trigger(int trig)
++{
++    static const uint8_t combo[] = {FW_KEY_SHIFT, FW_KEY_CLEAR, FW_KEY_KIT, FW_KEY_MOD,
++                                    FW_KEY_SYNC, FW_KEY_PATTERN, FW_KEY_SHUFFLE};
++    if (trig < 0 || trig >= 4)
++        return 0;
++    for (unsigned i = 0; i < sizeof(combo) / sizeof(combo[0]); i++)
++        if (fw_key_held(combo[i]))
++            return 0;
++    return 1;
++}
++
+ /* where a hit now on track `vs` goes: its step (0-15, -1 none) and delay */
+ static int place(uint8_t *vs, int *delay)
+ {
+@@ -73,6 +112,8 @@ int pk_og_rec_key_event(const uint8_t *evt)
+ {
+     int trig = evt[0] - FW_KEY_TRIG(0);
+     played = evt[1] == FW_EV_DOWN && trig >= 0 && trig < 4 ? (uint8_t)(trig + 1) : 0;
++    if (played && jr_ready() && jr_key_trigger(trig))
++        jr_write(trig, 36, 0x7f);
+     int r = PK_NEXT(pk_og_rec_key_event)(evt);
+     played = 0;
+     return r;
+@@ -105,6 +146,9 @@ void pk_og_midi_note(uint32_t ch, uint32_t note, uint32_t vel)
+     for (int t = 0; track < 0 && t < 4; t++)
+         if (FW_U8(SYM_device_config + FW_DC_TRIG_NOTE + t) == note)
+             track = t;
++    if (track >= 0 && jr_ready())
++        jr_write(track, (int)note,
++                 FW_U8(SYM_device_config + FW_DC_VELOCITY) ? (int)vel : 0x7f);
+     uint8_t *vs = track >= 0 && recording() && fw_seq_play_state() == 1 ? fw_voice_state(track) : 0;
+     int delay, at = vs ? place(vs, &delay) : -1;
+     if (at < 0) {
+diff --git a/off-grid/tests/test_record.py b/off-grid/tests/test_record.py
+index 7352837..0f4d3be 100644
+--- a/off-grid/tests/test_record.py
++++ b/off-grid/tests/test_record.py
+@@ -245,11 +245,29 @@ class TestRecord(unittest.TestCase):
+         r.hit()
+         self.assertEqual(r.ons(), [])
+ 
+-    def test_stopped_plays_the_voice_and_writes_nothing(self):
++    def test_stopped_rec_jump_trigger_key_writes_then_advances(self):
+         r = Rig()
+         r.rec()
+         r.hit()
+-        self.assertEqual(r.ons(), [])
++        self.assertEqual(r.ons(), [0])
++        self.assertEqual(r.step_note(0), 36)
++        self.assertEqual(r.step_rec(0)['vel'], 0x7f)
++        self.assertEqual(r.r16(r.voice_state(0) + 0x1c), 1)
++
++    def test_stopped_rec_jump_midi_notes_write_and_advance(self):
++        r = Rig()
++        r.rec()
++        r.e.w8(DC + 0x1b, 1)                         # midi-velocity
++        r.e.w8(DC + 0x1d, 1)                         # midi-mode: multi-channel
++        r.e.call(r.sym.fn['midi_in_channel'], 0, 0, max_insns=100_000)
++        r.note(37, 100, ch=0)
++        r.note(48, 90, ch=0)
++        self.assertEqual(r.ons(), [0, 1])
++        self.assertEqual(r.step_note(0), 37)
++        self.assertEqual(r.step_note(1), 48)
++        self.assertEqual(r.step_rec(0)['vel'], 100)
++        self.assertEqual(r.step_rec(1)['vel'], 90)
++        self.assertEqual(r.r16(r.voice_state(0) + 0x1c), 2)
+ 
+     def test_other_tracks(self):
+         r = Rig()
+diff --git a/per-track-lfo/src/m4/per_track_lfo.c b/per-track-lfo/src/m4/per_track_lfo.c
+index 091f402..a01701b 100644
+--- a/per-track-lfo/src/m4/per_track_lfo.c
++++ b/per-track-lfo/src/m4/per_track_lfo.c
+@@ -58,9 +58,27 @@ static uint8_t *obj(int g)
+     return g == MAIN ? main_lfo() : lfo[g - 1];
+ }
+ 
++/* Free-run range: 0.025 .. 20 Hz (was 0.1 .. 20). The stock rate setter has
++ * already written the increment: rescale that real rate, so a caught kit value
++ * follows the same curve as a moved knob. In SYNC the rate is a division,
++ * left to the /4 in the sync tick. */
++static void slow_rate(uint8_t *l)
++{
++    if (FW_U8(l + FW_LFO_SYNC))
++        return;
++    uint32_t den = FW_U32(l + 8);
++    if (!den)
++        return;
++    float hz = FW_F32(l + FW_LFO_INC) * (float)den;
++    hz = 0.025f + (hz - 0.1f) * (19.975f / 19.9f);
++    FW_F32(l + FW_LFO_INC) = hz / (float)den;
++}
++
+ static void set(int i, float value, uint8_t *l)
+ {
+     ((setter_t)setters[i])(value, l);
++    if (i == 0)                                /* LFO 4x slower */
++        slow_rate(l);
+ }
+ 
+ static int held_triggers(void)
+@@ -191,6 +209,7 @@ static void knob_poll(int i, float value, uint8_t *main, setter_t next)
+     }
+     if (sel == MAIN) {
+         next(value, main);                  /* stock */
++        slow_rate(main);
+         return;
+     }
+     /* the selection: picks the knob up (pot catch: once the knob reaches its value; else
+@@ -237,9 +256,14 @@ void PK_NEXT(pk_lf_sync_tick)(float tempo, uint8_t *lfo);
+ void pk_lf_sync_tick(float tempo, uint8_t *main)
+ {
+     PK_NEXT(pk_lf_sync_tick)(tempo, main);
++    if (FW_U8(main + FW_LFO_SYNC))
++        FW_F32(main + FW_LFO_INC) *= 0.25f;
+     for (int g = 1; g <= VOICES; g++)
+         if (members(g))
+             fw_lfo_sync_tick(tempo, lfo[g - 1]);
++    for (int g = 1; g <= VOICES; g++)
++        if (members(g) && FW_U8(lfo[g - 1] + FW_LFO_SYNC))
++            FW_F32(lfo[g - 1] + FW_LFO_INC) *= 0.25f;
+ }
+ 
+ float pk_lf_out_of(int v)
+diff --git a/voice-step-sampler/README.md b/voice-step-sampler/README.md
+index 0be7a64..bc6c477 100644
+--- a/voice-step-sampler/README.md
++++ b/voice-step-sampler/README.md
+@@ -3,8 +3,7 @@
+ **STEP SAMPLER**: a sample voice for the Pērkons. Up to 64 samples per bank, of any length,
+ streamed from the SD card, and each step can play its own. With the top switch on forward
+ and the bottom on attack it plays like the stock sampler (voice 4, ALGO 3); the other
+-positions add reverse, granular playback, start points and slices (chopping on the .WAV's
+-cue points).
++positions add reverse, granular playback, start points and one sample per note.
+ 
+ Based on official Pērkons firmware **1.3.0**. Unofficial; not affiliated with Erica Synths.
+ 
+@@ -34,9 +33,6 @@ each time a bank loads. Bank loading will take a bit longer with big samples!
+ 
+ * **Format:** WAV, **mono, 16-bit**, at any sample rate. This is similar to the stock sampler voice, except sample rates other than 48k will play their original pitch.  Other files (stereo, 24-bit, ...) will be ignored and show up as empty slots.
+ * **Length:** any length supported; samples stream from the card as they play.
+-* **Cue points** in the WAV (most audio editors can add markers that save as cue points)
+-  mark slices for the slice setting (PARAM 2 with the bottom switch in 3rd position)
+-
+ While STEP SAMPLER is installed, the stock sampler (voice 4, ALGO 3) plays its factory
+ closed hat, open hat and ride.
+ 
+@@ -59,14 +55,20 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
+ * **Copying and pasting steps** (REC with a step held, then SHIFT with steps held) carries
+   the step's sample.
+ 
++**CLEAR + trigger** clears more than the stock pattern block for that track: it also
++forgets the track's Step Sampler step samples in the current pattern, the track's sample
++in the current kit (back to sample 1), any prepared start, and the runtime value/cursor
++left on the voice (at a stop the step cursor goes back to 0). The sound settings of the
++kit and the selected engine are not changed.
++
+ ## Controls
+ 
+ | control | what it does |
+ |---|---|
+-| **TUNE** | pitch: 12 o'clock is the sample's own speed, an octave per eighth of the knob; MIDI notes transpose it |
++| **TUNE** | pitch: 12 o'clock is the sample's own speed, an octave per eighth of the knob; MIDI notes transpose it in chromatic mode, or choose a sample in one-sample-per-note mode (see below) |
+ | **DECAY** | how long a hit rings, the same range as the stock voices |
+ | **PARAM1** | grit: fully left is clean; up to 12 o'clock is 12 bit-ish; past 12 o'clock it carries on to heavy bit and rate reduction (~6-bit, ~2 kHz). With the top switch on granular: the texture (see below) |
+-| **PARAM2** | set by the bottom switch: attack, start point or slice |
++| **PARAM2** | set by the bottom switch: attack (positions 1 and 3) or start point (position 2) |
+ | **ALGO** (top switch) | forward / reverse / granular (see below) |
+ | **MODE** (bottom switch) | what PARAM2 does (see below) |
+ | velocity | the level, as on every voice |
+@@ -86,18 +88,24 @@ choose one. It's kept with the kit. **A step's own sample** is kept with the pat
+ |---|---|---|
+ | position 1: **attack** | how quickly each hit fades in, from instant to about 2 s | the whole sample (stock voice 4) |
+ | position 2: **start** | where in the sample each hit begins: fully left is the beginning | from there to the end (stock with the 'sample start' setting on) |
+-| position 3: **slice** | which slice: the WAV's cue points (up to 16), or 16 equal slices if it has none | just that slice, to the next cue point |
++| position 3: **sample map** | how quickly each hit fades in, from instant to about 2 s | the whole sample, once: the notes choose the sample (see below) |
+ 
+ Forward and reverse go round again if a hit is still sounding (DECAY long enough) when it
+-reaches the end of its stretch; a slice plays once. A new hit on the voice always cuts the
+-one before.
++reaches the end of its stretch, except in MODE position 3 where a hit always plays the
++whole sample once and fades out. A new hit on the voice always cuts the one before.
++SLICE is removed: there is no longer any cue or equal-slice chopping.
++
++**The MODE switch always wins.** Its physical position governs for attack/start/sample
++map, the one-shot/loop choice and the whole hit. A MODE lock left in a step (for example
++from an earlier REC take) is ignored, so turning the switch changes the behaviour at once
++and a stale mode can no longer hold the old sound after a mode change.
+ 
+ ### Granular
+ 
+-The grains come from the first 100 ms of the stretch: the start of the sample, the start
+-point, or the slice (a shorter slice: all of it). Each grain starts somewhere in that
+-window and fades in and out, and grains overlap, so the hit sounds as long as DECAY lets
+-it, however short the window.
++The grains come from the first 100 ms of the stretch: the start of the sample, or the
++start point in MODE position 2. Each grain starts somewhere in that window and fades in
++and out, and grains overlap, so the hit sounds as long as DECAY lets it, however short
++the window.
+ 
+ * **PARAM1** sweeps the texture: fully left, tiny grains (5 ms), dense and close to the
+   window's start, a buzzy, tonal sound; turning right, longer grains (up to 100 ms),
+@@ -106,8 +114,30 @@ it, however short the window.
+ * **TUNE** changes the grains' pitch without changing how long the hit lasts.
+ * There's no grit in granular mode (PARAM1 is the texture).
+ 
+-## MIDI and the sequencer
+-
+-STEP SAMPLER follows MIDI as the stock voices do: note 36 (what the trigger keys and pads
+-send) plays at TUNE's pitch, each note above or below a semitone higher or lower. In
+-multi-channel mode a keyboard on the voice's channel plays the track's sample chromatically.
++## MIDI, keyboard and the sequencer
++
++**Chromatic or sample per note: the MODE switch (bottom).**
++
++* **MODE position 1 (ATTACK) or 2 (START): chromatic mode.** Note 36 is the reference,
++  as before, and each note above or below it transposes the track's sample by a
++  semitone. PARAM2 attacks or sets the start point as in the table above. Notes
++  recorded with the stock sequencer transpose that sample on playback.
++* **MODE position 3 (sample map): one sample per note.** Notes 37 to 100 choose samples 1
++  to 64 directly: note 37 is sample 1, note 38 is sample 2, ... note 100 is sample 64.
++  The chosen sample plays at its own speed; the note does not transpose it (TUNE still
++  changes its pitch). PARAM2 sets the attack, as in position 1. The whole chosen sample
++  plays once. Note 36, what the trigger keys and pads send, and notes outside 37-100
++  play the track's sample (or the step's own sample), whole and once, with the same
++  attack.
++
++The chromatic pitch is carried by the sampler's own hit field from the M4 to the M7,
++separately from the voice object's note/accent field. A stale voice-map note therefore
++cannot turn a chromatic hit into the reference pitch. In MODE position 3, a mapped
++sample is played at its own speed (reference pitch); TUNE still changes its pitch.
++
++In multi-channel mode a keyboard on the voice's channel plays the track's samples like
++this. The stock sequencer records the note into the step as usual; when that step plays
++back with MODE in position 3, its recorded note chooses the same sample. A step's own
++sample choice (SHUFFLE) is still used for note 36 and other unmapped notes; a recorded
++mapped note takes over for notes 37-100. With MODE in position 1 or 2 the sample
++selected for the step (SHUFFLE) or the track is used, as before.
+diff --git a/voice-step-sampler/patches/voice_step_sampler.py b/voice-step-sampler/patches/voice_step_sampler.py
+index 0298acf..f3fba8d 100644
+--- a/voice-step-sampler/patches/voice_step_sampler.py
++++ b/voice-step-sampler/patches/voice_step_sampler.py
+@@ -43,6 +43,8 @@ def apply(p, arg=None):
+                  'boot_load_last_bank.call_load_samples'):
+         h.redirect_call(site, 'pk_ss_load_samples', 'bank load: STEP SAMPLER\'s 64 samples (stock\'s three: factory)')
+     h.redirect_call('send_triggers.call_ipc_send', 'pk_ss_triggers', 'triggers: what each STEP SAMPLER hit plays')
++    h.redirect_call('event.track_clear.08103738', 'pk_ss_track_clear',
++                    'CLEAR + trigger: clear the track\'s Step Sampler samples and runtime values')
+     for site in ('seq_tick.tail_send_triggers', 'send_triggers_thunk.tail'):
+         h.redirect_branch(site, 'pk_ss_send', 'send_triggers: the sequencer\'s fired flags')
+     h.redirect_call('main.call_key_poll', 'pk_ss_poll', 'main loop: STEP SAMPLER streams and prepared starts')
+diff --git a/voice-step-sampler/src/common/ss_shared.h b/voice-step-sampler/src/common/ss_shared.h
+index bfe000f..7b3c9c1 100644
+--- a/voice-step-sampler/src/common/ss_shared.h
++++ b/voice-step-sampler/src/common/ss_shared.h
+@@ -82,7 +82,9 @@ typedef struct {
+     volatile uint32_t magic;        /* SS_MAGIC once a bank is loaded */
+     volatile uint32_t bank_gen;     /* M4: +1 per bank load (the M7 drops every hit) */
+     volatile uint32_t loading;      /* M4: 1 while a bank loads */
+-    uint32_t pad;
++    /* The note the current hit plays: 0 = use the voice object's note (tests / direct
++     * triggers); otherwise the M4 writes the trigger note (or 36 for a mapped sample). */
++    volatile uint8_t hit_note[SS_OUTPUTS];
+     ss_sample_t sample[SS_SAMPLES];
+     ss_out_t out[SS_OUTPUTS];
+ } ss_ctrl_t;
+diff --git a/voice-step-sampler/src/m4/ss_m4.c b/voice-step-sampler/src/m4/ss_m4.c
+index be4fa47..4c062da 100644
+--- a/voice-step-sampler/src/m4/ss_m4.c
++++ b/voice-step-sampler/src/m4/ss_m4.c
+@@ -299,38 +299,11 @@ typedef struct {
+     uint32_t sample, dir, rstart, rend, loop;
+ } plan_t;
+ 
+-/* slice i's start and end in sample s: its cue to the next (the last to the end), or 16
+- * equal slices */
+-static void slice(int s, uint32_t i, uint32_t *start, uint32_t *end)
+-{
+-    uint32_t n = SS->sample[s].frames, ns = files[s].ncue;
+-    if (ns) {
+-        *start = files[s].cue[i];
+-        *end = i + 1 < ns ? files[s].cue[i + 1] : n;
+-    } else {
+-        *start = (uint32_t)((uint64_t)n * i / 16u);
+-        *end = (uint32_t)((uint64_t)n * (i + 1) / 16u);
+-    }
+-}
+-
+-/* the first cut (a cue, else a 16th of the sample) after frame f of sample s, or its end */
+-static uint32_t next_cut(int s, uint32_t f)
+-{
+-    uint32_t n = SS->sample[s].frames, ns = files[s].ncue ? files[s].ncue : 16u;
+-    for (uint32_t i = 0; i < ns; i++) {
+-        uint32_t a, b;
+-        slice(s, i, &a, &b);
+-        if (a > f)
+-            return a;
+-    }
+-    return n;
+-}
+-
+ /* the hit's stretch for sample s, ALGO / MODE (switch values), PARAM2 (0..4095).
+- * MODE: PARAM2 is the attack (the whole sample), the start point (from there to the end)
+- * or the slice (that slice only: it plays once). ALGO: forward, reverse (the same stretch
+- * backwards), or grains from a window of up to SS_GRAIN_FRAMES at its start; forward and
+- * reverse go round again while the envelope is open, except a slice */
++ * MODE 1 (attack) and MODE 3 (keyboard map / sample per note) use PARAM2 as the attack
++ * and play the whole sample once. MODE 2 uses PARAM2 as the start point and loops while
++ * the envelope is open. ALGO: forward, reverse (the same stretch backwards), or grains
++ * from a window of up to SS_GRAIN_FRAMES at its start. Slice mode is removed. */
+ static void plan(plan_t *p, int s, int algo, int mode, uint32_t p2)
+ {
+     uint32_t n = SS->sample[s].frames;
+@@ -339,10 +312,7 @@ static void plan(plan_t *p, int s, int algo, int mode, uint32_t p2)
+     p->loop = algo == GRAINS ? SS_PLAY_GRAINS : mode == SLICE ? SS_PLAY_ONCE : SS_PLAY_LOOP;
+     p->rstart = 0;
+     p->rend = n;
+-    if (mode == SLICE) {                                /* the cues, else 16 equal */
+-        uint32_t ns = files[s].ncue ? files[s].ncue : 16u;
+-        slice(s, p2 * ns / 4096u, &p->rstart, &p->rend);
+-    } else if (mode == START) {
++    if (mode == START) {
+         p->rstart = (uint32_t)((uint64_t)n * p2 / 4096u);
+         if (p->rstart >= p->rend)
+             p->rstart = p->rend ? p->rend - 1 : 0;
+@@ -380,21 +350,51 @@ int pk_ss_pattern(void)
+ }
+ 
+ #define track_sample pk_ss_track_sample
++int pk_ss_preview_sample(int v);
++
++/* MODE position 3 (SLICE) is the keyboard sample map: notes 37..100 choose
++ * samples 1..64 directly. MODE positions 1/2 keep the old chromatic behaviour.
++ * Note 36, the default step/pad note, keeps the track/step sample and the old
++ * chromatic behaviour in both modes; the other out-of-range notes keep it too. */
++#define NOTE_SAMPLE_FIRST 37
++#define NOTE_SAMPLE_LAST  100
+ 
+-static int step_sample(int v, int step)
++static int note_sample(int note)
++{
++    return note >= NOTE_SAMPLE_FIRST && note <= NOTE_SAMPLE_LAST ? note - NOTE_SAMPLE_FIRST : -1;
++}
++
++static int step_sample(int v, int step, int map_on)
+ {
+     int pat = pk_ss_pattern();
++    if (map_on && pat >= 0 && step >= 0 && step < STEPS) {
++        /* MODE position 3: a note 37..100 recorded in the step chooses its sample first. */
++        const uint8_t *vs = fw_voice_state(v);
++        const uint8_t *blk = (const uint8_t *)(uintptr_t)FW_U32((uintptr_t)vs + FW_VS_BLOCK);
++        int mapped = note_sample(blk[FW_STEP_SIZE * step + 6]);
++        if (mapped >= 0)
++            return mapped;
++    }
+     int c = pat >= 0 && step >= 0 && step < STEPS ? pk_ss_step_sample[pat][v][step] : 0;
+     return c ? c - 1 : track_sample(v);
+ }
+ 
+ /* the hit going out now on voice v (sequenced: its current step, else the track's sample) */
+-static void hit(int v, int sequenced)
++static void hit(int v, int sequenced, int note)
+ {
+     uint8_t *vs = fw_voice_state(v);
+-    int s = sequenced ? step_sample(v, (int16_t)FW_U16(vs + FW_VS_STEP)) : track_sample(v);
+-    int algo = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_ALGO), mode = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_MODE);
++    int algo = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_ALGO);
+     uint32_t p2 = FW_U16(vs + FW_VS_VALUE + 2 * FW_SLOT_PARAM2) >> 4;
++    /* MODE belongs to the physical switch (the base value): a mode lock/recording left
++     * on a step must not keep the old mode's stretch, attack or keyboard map after the
++     * switch has been moved. ALGO and PARAM2 still follow their locks. */
++    int mode = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_MODE);
++    int map_on = mode == SLICE;
++    int mapped = map_on ? note_sample(note) : -1;
++    int preview = pk_ss_preview_sample(v);
++    int s = mapped >= 0 ? mapped
++          : sequenced ? step_sample(v, (int16_t)FW_U16(vs + FW_VS_STEP), map_on)
++          : preview >= 0 ? preview : track_sample(v);
+     ss_out_t *o = &SS->out[v];
+     plan_t p;
+     p.sample = p.dir = p.rstart = p.rend = p.loop = 0;  /* (= {0} would call memset) */
+@@ -412,7 +412,7 @@ static void hit(int v, int sequenced)
+         } else if (!cover && p.loop != SS_PLAY_GRAINS) {  /* not loaded: a late start, from the beginning */
+             p.dir = SS_FWD;
+             p.rstart = 0;
+-            p.rend = p.loop == SS_PLAY_ONCE ? next_cut(s, 0) : SS->sample[s].frames;
++            p.rend = SS->sample[s].frames;
+             cover = head_cover(&p);
+         }                                               /* (grains wait for their window) */
+     } else {
+@@ -427,6 +427,7 @@ static void hit(int v, int sequenced)
+     o->rend = p.rend;
+     o->a_len = a_len;
+     o->cover = cover;
++    SS->hit_note[v] = (uint8_t)(map_on && mapped >= 0 ? 36 : note);
+     dmb();
+     o->gen++;
+ }
+@@ -441,20 +442,84 @@ void pk_ss_send(void)
+     PK_NEXT(pk_ss_send)();
+ }
+ 
++/* CLEAR + trigger: the stock track_clear empties the pattern block (steps, locks,
++ * settings). It knows nothing about the Step Sampler's sidecars. Clear the track's
++ * step samples here, its track sample in the kit, the prepared start, and the runtime
++ * values/cursor left on the voice. Kit sound settings and the engine stay untouched. */
++void PK_NEXT(pk_ss_track_clear)(uint8_t *vs);
++void pk_ss_track_clear(uint8_t *vs)
++{
++    int v = -1;
++    for (int i = 0; i < TRACKS; i++)
++        if (fw_voice_state(i) == vs)
++            v = i;
++    if (v < 0) {
++        PK_NEXT(pk_ss_track_clear)(vs);
++        return;
++    }
++
++    int pat = pk_ss_pattern();
++    if (pat >= 0 && pat < NPATTERNS)
++        for (int s = 0; s < STEPS; s++)
++            pk_ss_step_sample[pat][v][s] = 0;
++    int kit = CUR_KIT;
++    if (kit >= 0 && kit < NKITS)
++        pk_ss_kit_sample[kit][v] = 0;
++
++    SS->out[v].next_len = 0;                    /* no prepared start from the old choices */
++    SS->hit_note[v] = 0;
++    dmb();
++
++    for (int k = 0; k < FW_NSLOTS; k++)         /* drop any value left by a lock */
++        FW_U16(vs + FW_VS_VALUE + 2 * k) = FW_U16(vs + FW_VS_BASE + 2 * k);
++
++    if (fw_seq_play_state() == 0) {             /* stopped: also reset the jump-rec cursor */
++        FW_U16(vs + FW_VS_STEP) = 0;
++        FW_U16(vs + FW_VS_NEXT) = 0;
++        FW_U16(vs + FW_VS_TICK) = 0;
++        FW_U8(vs + FW_VS_SUBTICK) = 0;
++        FW_U8(vs + FW_VS_STEP_STATE) = 0;
++        FW_U8(vs + FW_VS_FIRED) = 0;
++        FW_U8(vs + FW_VS_PLAY_NEXT) = 0;
++    }
++    PK_NEXT(pk_ss_track_clear)(vs);             /* the stock block clear */
++}
++
+ /* the trigger records going to the M7 (send_triggers' ipc_send): the hits, first */
+ int PK_NEXT(pk_ss_triggers)(int stream, const void *buf, int len, int type);
+ 
+ int pk_ss_triggers(int stream, const void *buf, int len, int type)
+ {
+     const uint8_t *rec = buf;
++    uint8_t mapped_rec[4 * TRACKS];
++    int rewrite = 0;
+     if (stream == 2 && type == 0 && len >= 4 * TRACKS && SS->magic == SS_MAGIC && !SS->loading) {
+-        for (int v = 0; v < TRACKS; v++)
+-            if (rec[4 * v] && pk_vm_engine(v) == PK_SS_ENGINE)
+-                hit(v, fired[v]);
++        for (int v = 0; v < TRACKS; v++) {
++            if (rec[4 * v] && pk_vm_engine(v) == PK_SS_ENGINE) {
++                int note = rec[4 * v + 2];
++                const uint8_t *vs = fw_voice_state(v);
++                int base_mode = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_MODE);
++                int map_on = base_mode == SLICE;
++                hit(v, fired[v], note);
++                /* The note chose the sample: play that sample at its own pitch
++                 * (TUNE still changes the pitch). The stock pattern keeps the
++                 * recorded note, so the same choice is made on playback. */
++                int note_map = map_on && note_sample(note) >= 0;
++                int mode_lock = (rec[4 * v + 1] >> 4) != base_mode;
++                if (len == 4 * TRACKS && (note_map || mode_lock)) {
++                    if (!rewrite)
++                        pk_copy(mapped_rec, rec, 4 * TRACKS);
++                    mapped_rec[4 * v + 1] = (rec[4 * v + 1] & 0x0F) | ((base_mode & 3) << 4);
++                    if (note_map)
++                        mapped_rec[4 * v + 2] = 36;        /* NOTE_REF: no transposition */
++                    rewrite = 1;
++                }
++            }
++        }
+     }
+     for (int v = 0; v < TRACKS; v++)
+         fired[v] = 0;
+-    return PK_NEXT(pk_ss_triggers)(stream, buf, len, type);
++    return PK_NEXT(pk_ss_triggers)(stream, rewrite ? mapped_rec : buf, len, type);
+ }
+ 
+ /* ---- main loop: streams and prepared starts ------------------------------------------- */
+@@ -518,6 +583,7 @@ static int predict(int v, plan_t *p)
+     const uint8_t *seq = (const uint8_t *)(uintptr_t)FW_U32(SYM_seq_ptr);
+     int algo = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_ALGO), mode = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_MODE);
+     uint32_t p2v = FW_U16(vs + FW_VS_BASE + 2 * FW_SLOT_PARAM2);
++    int map_on = mode == SLICE;
+     int s = track_sample(v);
+     if (seq[FW_SEQ_PLAY] == 1) {
+         const uint8_t *blk = (const uint8_t *)(uintptr_t)FW_U32((uintptr_t)vs + FW_VS_BLOCK);
+@@ -538,9 +604,8 @@ static int predict(int v, plan_t *p)
+             p2v = FW_U16((uintptr_t)lock + 2 * FW_SLOT_PARAM2);
+         if (locked >> FW_SLOT_ALGO & 1)
+             algo = FW_U16((uintptr_t)lock + 2 * FW_SLOT_ALGO);
+-        if (locked >> FW_SLOT_MODE & 1)
+-            mode = FW_U16((uintptr_t)lock + 2 * FW_SLOT_MODE);
+-        s = step_sample(v, next);
++        /* A MODE lock is ignored: the physical switch wins, as on the hit path. */
++        s = step_sample(v, next, map_on);
+     }
+     if (!SS->sample[s].frames)
+         return 0;
+@@ -585,8 +650,44 @@ static void prepare(int o)
+ /* the main loop, each pass (after the key poll) */
+ void PK_NEXT(pk_ss_poll)(void);
+ 
++/* the Step Sampler's own sound, per kit and voice: TUNE, DECAY, PARAM1, PARAM2 */
++static uint16_t ss_keep[NKITS][TRACKS][4];
++static uint8_t ss_has[NKITS][TRACKS];
++static uint8_t ss_was[TRACKS];
++static uint8_t ss_last_kit[TRACKS];        /* kit + 1 of the last poll (0: none) */
++static const uint8_t ss_param_slot[4] = {
++    FW_SLOT_TUNE, FW_SLOT_DECAY, FW_SLOT_PARAM1, FW_SLOT_PARAM2
++};
++
++static void ss_memory(int kit)
++{
++    for (int v = 0; v < TRACKS; v++) {
++        int on = pk_vm_engine(v) == PK_SS_ENGINE;
++        uint8_t *vs = fw_voice_state(v);
++        if (on && kit >= 0 && kit < NKITS) {
++            if (!ss_was[v] || ss_last_kit[v] != kit + 1) {
++                if (ss_has[kit][v])
++                    for (int k = 0; k < 4; k++) {
++                        uint16_t x = ss_keep[kit][v][k];
++                        FW_U16(vs + FW_VS_VALUE + 2 * ss_param_slot[k]) = x;
++                        FW_U16(vs + FW_VS_BASE + 2 * ss_param_slot[k]) = x;
++                    }
++                ss_last_kit[v] = (uint8_t)(kit + 1);
++            }
++            for (int k = 0; k < 4; k++)
++                ss_keep[kit][v][k] = FW_U16(vs + FW_VS_BASE + 2 * ss_param_slot[k]);
++            ss_has[kit][v] = 1;
++        }
++        if (!on) {
++            ss_last_kit[v] = 0;
++        }
++        ss_was[v] = (uint8_t)on;
++    }
++}
++
+ void pk_ss_poll(void)
+ {
++    ss_memory((int)FW_U16(SYM_current_kit));
+     PK_NEXT(pk_ss_poll)();
+     if (SS->magic != SS_MAGIC || SS->loading)
+         return;
+@@ -605,6 +706,19 @@ uint32_t pk_ss_kit_save(int bank, int kit, uint8_t *buf, uint32_t max)
+     (void)bank;
+     if (kit < 0 || kit >= NKITS || max < TRACKS)
+         return 0;
++    /* Saving the current kit into another slot: the target kit had its own (or no)
++     * sample choices. Copy the choices playing now instead of recording the target's. */
++    int cur = CUR_KIT;
++    if (cur < 0 || cur >= NKITS)
++        cur = kit;
++    if (cur != kit) {
++        pk_copy(pk_ss_kit_sample[kit], pk_ss_kit_sample[cur], TRACKS);
++        for (int v = 0; v < TRACKS; v++) {
++            ss_has[kit][v] = ss_has[cur][v];
++            for (int k = 0; k < 4; k++)
++                ss_keep[kit][v][k] = ss_keep[cur][v][k];
++        }
++    }
+     int any = 0;
+     for (int v = 0; v < TRACKS; v++)
+         any |= pk_ss_kit_sample[kit][v];
+@@ -619,8 +733,10 @@ void pk_ss_kit_restore(int bank, int kit, const uint8_t *rec, uint32_t len)
+     (void)bank;
+     if (kit < 0 || kit >= NKITS)
+         return;
+-    for (int v = 0; v < TRACKS; v++)
++    for (int v = 0; v < TRACKS; v++) {
+         pk_ss_kit_sample[kit][v] = len == TRACKS && rec[v] < SS_SAMPLES ? rec[v] : 0;
++        ss_has[kit][v] = 0;             /* a loaded kit's values are the reference */
++    }
+ }
+ 
+ uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
+@@ -628,6 +744,13 @@ uint32_t pk_ss_pat_save(int bank, int idx, uint8_t *buf, uint32_t max)
+     (void)bank;
+     if (idx < 0 || idx >= NPATTERNS || max < TRACKS * STEPS)
+         return 0;
++    /* Pattern save into another slot: the step choices to keep are those of the
++     * current pattern, not the ones already in the target slot. */
++    int cur = pk_ss_pattern();
++    if (cur < 0 || cur >= NPATTERNS)
++        cur = idx;
++    if (cur != idx)
++        pk_copy(&pk_ss_step_sample[idx][0][0], &pk_ss_step_sample[cur][0][0], TRACKS * STEPS);
+     const uint8_t *c = &pk_ss_step_sample[idx][0][0];
+     int any = 0;
+     for (int i = 0; i < TRACKS * STEPS; i++)
+diff --git a/voice-step-sampler/src/m4/ss_page.c b/voice-step-sampler/src/m4/ss_page.c
+index 3b2fb41..acb4ceb 100644
+--- a/voice-step-sampler/src/m4/ss_page.c
++++ b/voice-step-sampler/src/m4/ss_page.c
+@@ -35,9 +35,17 @@ int pk_ss_track_sample(int v);
+ extern uint8_t pk_el_page __attribute__((weak));    /* eight-lanes: 1 = the main page shows lanes 5-8 */
+ 
+ static uint32_t held_mask[2];               /* the steps held when the page opened (key ids) */
++static int track_mode;                       /* track+1: choose the track's sample (0: steps) */
+ static uint8_t sounding;                    /* the voice auditioning a sample, + 1 (0: none) */
++static uint8_t preview[TRACKS];              /* the sample being auditioned, + 1 */
++static uint8_t page_rec;                     /* REC was on when the page opened */
+ static uint8_t clip[TRACKS], clip_valid[TRACKS];   /* the copied step's sample, per row */
+ 
++static int rec_on(void)
++{
++    return FW_U8(SYM_rec_flags) || FW_U8(SYM_rec_flags + 1);
++}
++
+ static int ours(int track)
+ {
+     return track >= 0 && track < TRACKS && pk_vm_engine(track) == PK_SS_ENGINE;
+@@ -95,9 +103,21 @@ int pk_ss_key_event(const uint8_t *evt)
+         if (key == FW_KEY_SHUFFLE && held_ours(m)) {
+             held_mask[0] = m[0];
+             held_mask[1] = m[1];
++            track_mode = 0;
++            page_rec = (uint8_t)rec_on();
+             fw_set_mode(PK_PAGE_SAMPLES);
+             return 1;
+         }
++        if (key == FW_KEY_SHUFFLE) {         /* trigger + SHUFFLE: the track's sample */
++            for (int v = 0; v < 4; v++)
++                if (ours(v) && fw_key_held(FW_KEY_TRIG(v))) {
++                    held_mask[0] = held_mask[1] = 0;
++                    track_mode = v + 1;
++                    page_rec = (uint8_t)rec_on();
++                    fw_set_mode(PK_PAGE_SAMPLES);
++                    return 1;
++                }
++        }
+         if (key < 64 && fw_key_held(FW_KEY_CLEAR) && !lanes_page() && ours(key / STEPS)) {
+             uint8_t *c = step_choice(key);              /* CLEAR + step: the step's sample too */
+             if (c)
+@@ -134,12 +154,7 @@ static int shown(void)
+             uint8_t *c = step_choice(key);
+             return c && *c ? *c - 1 : pk_ss_track_sample(key / STEPS);
+         }
+-    return -1;
+-}
+-
+-static int row_held(int t)
+-{
+-    return (held_mask[t >> 1] >> ((t & 1) * STEPS) & 0xffffu) != 0;
++    return track_mode ? pk_ss_track_sample(track_mode - 1) : -1;
+ }
+ 
+ static int first_track(void)
+@@ -150,22 +165,70 @@ static int first_track(void)
+     return -1;
+ }
+ 
++/* REC on the SHUFFLE page: the chosen sample goes on the current step.
++ * Stopped: jump record (write that step, then advance). Playing: the step
++ * being played right now, the sequencer keeps moving it. */
++static void record_sample(int v, int key)
++{
++    uint8_t *vs = fw_voice_state(v);
++    int step = (int16_t)FW_U16(vs + FW_VS_STEP);
++    if (step < 0 || step >= STEPS)
++        step = 0;
++    if (fw_seq_play_state() == 1) {              /* as the MIDI note record: nearest step */
++        const uint8_t *clk = (const uint8_t *)(uintptr_t)FW_U32(vs + FW_VS_CLOCK);
++        if (FW_U16(vs + FW_VS_SUBTICK) >= (FW_U16(clk + FW_CLK_STEP_TICKS) >> 1)) {
++            int16_t nx = (int16_t)FW_U16(vs + FW_VS_NEXT);
++            if (nx >= 0)
++                step = nx;
++        }
++    }
++    int pat = pk_ss_pattern();
++    if (pat >= 0 && pat < 64)
++        pk_ss_step_sample[pat][v][step] = (uint8_t)(key + 1);
++    uint8_t *blk = (uint8_t *)(uintptr_t)FW_U32(vs + FW_VS_BLOCK);
++    if (blk) {
++        uint8_t *rec = blk + step * FW_STEP_SIZE;
++        rec[0] = 1;                              /* the step plays */
++        rec[6] = (uint8_t)(37 + key);            /* MODE 3: this note picks the sample */
++        rec[7] = 0x7f;
++    }
++    if (fw_seq_play_state() == 0) {
++        int next = step + 1;
++        if (next >= STEPS)
++            next = 0;
++        FW_U16(vs + FW_VS_STEP) = (uint16_t)next;
++        FW_U16(vs + FW_VS_NEXT) = (uint16_t)next;
++    }
++}
++
+ int pk_ss_page_key(const uint8_t *evt)
+ {
+     int key = evt[0];
+     if (key < 64) {
+         if (evt[1] == FW_EV_DOWN) {
+-            set_steps(held_mask, key + 1);
+             int kit = FW_U16(SYM_current_kit);
+-            for (int t = 0; t < TRACKS; t++)
+-                if (row_held(t) && kit >= 0 && kit < 64)
+-                    pk_ss_kit_sample[kit][t] = (uint8_t)key;     /* the track's sample, too */
+-            int v = first_track();                      /* hear it: the track's voice plays it */
++            int v;
++            if (track_mode) {                           /* only the track's sample */
++                if (kit >= 0 && kit < 64)
++                    pk_ss_kit_sample[kit][track_mode - 1] = (uint8_t)key;
++                v = track_mode - 1;
++            } else {
++                v = first_track();
++                if (v >= 0 && (page_rec || rec_on())) {
++                    record_sample(v, key);
++                    preview[v] = (uint8_t)(key + 1);
++                } else {
++                    set_steps(held_mask, key + 1);       /* only the held steps */
++                    if (v >= 0)
++                    preview[v] = (uint8_t)(key + 1);
++                }
++            }
+             if (v >= 0) {
+                 fw_voice_play(v, 1, 36, 127);
+                 sounding = (uint8_t)(v + 1);
+             }
+         } else if (evt[1] == FW_EV_UP && sounding) {
++            preview[sounding - 1] = 0;
+             fw_voice_play(sounding - 1, 0, 36, 0);
+             sounding = 0;
+         }
+@@ -188,8 +251,17 @@ void pk_ss_page_draw(void)
+ 
+ void pk_ss_page_leave(void)
+ {
++    track_mode = 0;
++    page_rec = 0;
++    for (int v = 0; v < TRACKS; v++)
++        preview[v] = 0;
+     if (sounding) {
+         fw_voice_play(sounding - 1, 0, 36, 0);
+         sounding = 0;
+     }
+ }
++
++int pk_ss_preview_sample(int v)
++{
++    return v >= 0 && v < TRACKS && preview[v] ? preview[v] - 1 : -1;
++}
+diff --git a/voice-step-sampler/src/m7/step_sampler.c b/voice-step-sampler/src/m7/step_sampler.c
+index a7487d3..5e8696f 100644
+--- a/voice-step-sampler/src/m7/step_sampler.c
++++ b/voice-step-sampler/src/m7/step_sampler.c
+@@ -15,11 +15,11 @@
+  *   DECAY (param 1)   decay, the stock voices' range (fully right holds)
+  *   PARAM1 (param 2)  grit: clean, to 12-bit ~26 kHz at 12 o'clock, to ~6-bit ~2 kHz;
+  *                     granular: the texture (texture())
+- *   PARAM2 (param 3)  MODE 1: attack, instant to ~2 s (MODE 2 / 3: the M4's start / slice)
++ *   PARAM2 (param 3)  MODE 1 and 3: attack, instant to ~2 s (MODE 2: the M4's start)
+  *   ALGO, MODE        read by the M4 (what to play); here MODE 1 = attack on PARAM2
+  *
+  * At the end of its stretch a hit goes round again while the envelope is still open, unless
+- * it plays once (a slice): then it stops there, fading out over its last CUT_FADE frames.
++ * it plays once (MODE 1/3): then it stops there, fading out over its last CUT_FADE frames.
+  * A granular hit plays overlapping grains from its window (the tape frames loaded so far)
+  * until the envelope closes: each grain starts at a random place in the window, is shaped
+  * by a parabola and plays at TUNE's speed, so TUNE is pitch alone. */
+@@ -36,6 +36,7 @@
+ #define MAGIC           0x53535356u /* 'VSSS' */
+ #define ENV_OPEN        0.001f      /* the envelope still open: loop at the end */
+ #define CUT_FADE        64u         /* a slice's fade into its cut, tape frames */
++#define DECLICK         48u         /* one millisecond between two hits */
+ #define NGRAINS         4           /* grains sounding at once, at most */
+ 
+ enum { POS1 = 1, POS2 = 0, POS3 = 2 };
+@@ -65,6 +66,10 @@ typedef struct {
+     uint32_t g_cover;                   /* tape frames the hit had before the ring */
+     float g_len, g_every, g_spread, g_norm, g_wait;
+     uint32_t rng;
++    int32_t fresh_params[4];            /* knob values when this instance was built */
++    uint8_t fresh;                      /* bits 0..3: this knob is still RAW since the build */
++    float last_out;                     /* last output, for the retrigger crossfade */
++    uint8_t declick;                    /* samples left in that crossfade */
+ } ss_t;
+ 
+ _Static_assert(__builtin_offsetof(ss_t, algo) == OFF_cVoice_algo, "algo");
+@@ -153,19 +158,26 @@ static void update(cVoice *v)
+     ss_t *z = (ss_t *)v;
+     if (z->magic != MAGIC)
+         return;
+-    int note = z->note ? z->note : NOTE_REF;
+-    float oct = ((float)*z->param[0] - TUNE_CENTRE) * (1.0f / TUNE_OCTAVE) + (float)(note - NOTE_REF) * (1.0f / 12.0f);
++    for (int k = 0; k < 4; k++)         /* only the knob that moved leaves RAW */
++        if ((z->fresh & (1u << k)) && *z->param[k] != z->fresh_params[k])
++            z->fresh &= (uint8_t)~(1u << k);
++    int fresh = z->fresh;
++    int note = SS->hit_note[z->out] ? SS->hit_note[z->out] : (z->note ? z->note : NOTE_REF);
++    float tune = fresh & 1 ? (float)TUNE_CENTRE : (float)*z->param[0];
++    float oct = (tune - TUNE_CENTRE) * (1.0f / TUNE_OCTAVE) + (float)(note - NOTE_REF) * (1.0f / 12.0f);
+     uint32_t rate = z->gen && z->sample < SS_SAMPLES ? SS->sample[z->sample].rate : 48000u;
+     z->inc = clampf((float)rate * (1.0f / SR) * exp2f_(oct), 0.0f, MAX_INC);
+-    float t60 = decay_t60(knob(z, 1));
++    float dk = fresh & 2 ? 1.0f : knob(z, 1);
++    float t60 = decay_t60(dk);
+     z->dec = t60 > 0.0f ? exp2f_(-9.965784f / (t60 * SR)) : 1.0f;
+-    float ta = z->mode == POS1 ? 0.0005f * exp2f_(knob(z, 3) * 11.965784f) : 0.0005f;   /* 0.5 ms .. 2 s */
++    float p2 = fresh & 8 ? 0.0f : knob(z, 3);
++    float ta = (z->mode == POS1 || z->mode == POS3) ? 0.0005f * exp2f_(p2 * 11.965784f) : 0.0005f;   /* 0.5 ms .. 2 s */
+     z->att = 1.0f - exp2f_(-2.5849625f / (ta * SR));
+     if (z->gen && z->loop == SS_PLAY_GRAINS) {
+         grit(z, 0.0f);
+-        texture(z, knob(z, 2));
++        texture(z, fresh & 4 ? 0.0f : knob(z, 2));
+     } else {
+-        grit(z, knob(z, 2));
++        grit(z, fresh & 4 ? 0.0f : knob(z, 2));
+     }
+ }
+ 
+@@ -176,6 +188,8 @@ static void trigger(cVoice *v)
+         return;
+     ss_out_t *o = &SS->out[z->out];
+     uint32_t gen = o->gen;
++    if (z->stage != IDLE && z->gen)
++        z->declick = DECLICK;           /* retrigger: fade the old output out */
+     if (SS->magic != SS_MAGIC || SS->loading || !gen || o->sample >= SS_SAMPLES ||
+         !SS->sample[o->sample].frames || o->rend <= o->rstart) {
+         z->gen = 0;                     /* nothing to play: an empty slot */
+@@ -219,6 +233,9 @@ static void init(cVoice *v)
+     z->amp = 1.0f;
+     z->gen = 0;
+     z->rng = 0x9e3779b9u ^ z->out;
++    for (int k = 0; k < 4; k++)
++        z->fresh_params[k] = *z->param[k];
++    z->fresh = 0x0f;
+     update(v);
+ }
+ 
+@@ -326,9 +343,14 @@ static int16_t render(cVoice *v)
+         s = grains(z);                  /* until the envelope closes */
+     } else {
+         if (z->t >= z->len && (z->loop == SS_PLAY_ONCE || z->env < ENV_OPEN)) {   /* the end: played once, or the envelope closed */
+-            z->stage = IDLE;
+-            SS->out[z->out].m7_active = 0;
+-            return 0;
++            if (z->loop == SS_PLAY_ONCE && z->stage == ATTACK && z->len) {
++                z->t %= z->len;         /* a slow attack must not end before it has opened */
++                z->frac = 0.0f;
++            } else {
++                z->stage = IDLE;
++                SS->out[z->out].m7_active = 0;
++                return 0;
++            }
+         }
+         /* the sample: linear interpolation between tape frames t and t + 1 */
+         int32_t a = frame(z, z->t), b = z->loop || z->t + 1 < z->len ? frame(z, z->t + 1) : a;
+@@ -336,7 +358,7 @@ static int16_t render(cVoice *v)
+             s = 0.0f;                   /* not loaded: silent until the stream catches up */
+         else
+             s = b == 0x7fffffff ? (float)a : (float)a + ((float)b - (float)a) * z->frac;
+-        if (z->loop == SS_PLAY_ONCE && z->len - z->t < CUT_FADE)
++        if (z->loop == SS_PLAY_ONCE && z->stage != ATTACK && z->len - z->t < CUT_FADE)
+             s *= (float)(z->len - z->t) * (1.0f / CUT_FADE);    /* into the cut: no click */
+         z->frac += z->inc;
+         uint32_t whole = (uint32_t)z->frac;
+@@ -359,7 +381,14 @@ static int16_t render(cVoice *v)
+     }
+ 
+     float out = clampf(s * z->env * z->amp * GAIN, -32767.0f, 32767.0f);
+-    return (int16_t)(((int32_t)out * z->gain) >> 16);
++    int16_t y = (int16_t)(((int32_t)out * z->gain) >> 16);
++    if (z->declick) {
++        float u = 1.0f - (float)z->declick * (1.0f / (float)DECLICK);
++        y = (int16_t)(z->last_out * (1.0f - u) + (float)y * u);
++        z->declick--;
++    }
++    z->last_out = (float)y;
++    return y;
+ }
+ 
+ /* ---- vtable and construction --------------------------------------------------------- */
+diff --git a/voice-stone/src/m7/stone.c b/voice-stone/src/m7/stone.c
+index b042ee9..3fe8889 100644
+--- a/voice-stone/src/m7/stone.c
++++ b/voice-stone/src/m7/stone.c
+@@ -21,6 +21,7 @@
+ #include <stdint.h>
+ #include "fw_m7.h"
+ #include "pk7_host.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define SR              48000.0f
+ #define DL_DIV          4                   /* the tape runs at SR / 4 */
+@@ -240,7 +241,9 @@ static void update(cVoice *v)
+     float pos = knob(z, 0) * (float)SEMIS;
+     if (z->step_pos < 0.0f || pos > z->step_pos + 0.5f + HYST || pos < z->step_pos - 0.5f - HYST)
+         z->step_pos = (float)(int32_t)(pos + 0.5f);
+-    int note = z->note ? z->note : NOTE_REF;
++    int note = pk_vm_note_for(z);
++    if (!note)
++        note = z->note ? z->note : NOTE_REF;
+     float root = (float)(BASE_NOTE + (int)z->step_pos + note - NOTE_REF);
+ 
+     /* voicing: root, fifth and (positions 2, 3) the octave or the ninth */
+diff --git a/voice-zibens/src/m7/zibens.c b/voice-zibens/src/m7/zibens.c
+index a11afa5..c1383eb 100644
+--- a/voice-zibens/src/m7/zibens.c
++++ b/voice-zibens/src/m7/zibens.c
+@@ -17,6 +17,7 @@
+  */
+ #include <stdint.h>
+ #include "fw_m7.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define SR              48000.0f
+ #define NOTE_REF        36          /* trigger note meaning "no transposition" */
+@@ -212,7 +213,9 @@ static void update(cVoice *v)
+     }
+     int step = (int)z->step_pos;
+     int semis = 12 * (step / len) + sc[step % len];
+-    int note = z->note ? z->note : NOTE_REF;
++    int note = pk_vm_note_for(z);
++    if (!note)
++        note = z->note ? z->note : NOTE_REF;
+     float midi = (float)(BASE_NOTE + semis + note - NOTE_REF);
+     float hz = 440.0f * exp2f_((midi - 69.0f) * (1.0f / 12.0f));
+     z->inc = clampf(hz, 8.0f, 12000.0f) / SR;

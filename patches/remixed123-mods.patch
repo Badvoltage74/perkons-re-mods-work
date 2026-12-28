@@ -1,0 +1,146 @@
+diff --git a/voice-3-oh/src/m7/three_oh.c b/voice-3-oh/src/m7/three_oh.c
+index 0fbba2d..a5efef0 100644
+--- a/voice-3-oh/src/m7/three_oh.c
++++ b/voice-3-oh/src/m7/three_oh.c
+@@ -50,6 +50,7 @@
+ #include "pk_ram.h"                 /* voice-map: PK_ARENA(out) */
+ #include "oh_sound.h"
+ #include "oh_presets.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define SR              48000.0f
+ #define NOTE_DEF        36          /* a trigger without a note: C2 */
+@@ -198,6 +199,7 @@ typedef struct {
+     /* the note */
+     int32_t elapsed, gate, released, sounding;
+     int32_t slide_next;                 /* this note's gate holds: the next note slides in */
++    int32_t legato;                     /* this note slid in: hold its amp level */
+     int32_t acc;                        /* this note is accented */
+     float hz, hz_to;                    /* the oscillator's frequency now, and where it glides */
+     /* envelopes */
+@@ -619,11 +621,13 @@ static void trigger(cVoice *v)
+     read_knobs(k);
+     /* a slide: the note before holds its gate for it, and it's still open */
+     int slide = k->sounding && !k->released && k->slide_next;
++    k->legato = slide;
+     /* the note and how it plays: its velocity (oh_sound.h) */
+     int vel = k->velocity;
+     k->acc = OH_ACC(vel);
+     k->slide_next = OH_SLD(vel);
+-    set_note(k, (float)(k->note ? k->note : NOTE_DEF), slide);
++    int vm_note = pk_vm_note_for(k);
++    set_note(k, (float)(vm_note ? vm_note : k->note ? k->note : NOTE_DEF), slide);
+     if (!k->sounding) {                 /* from silence: the same start every time */
+         k->ph = 0.0f;
+         k->s1 = k->s2 = k->s3 = k->s4 = k->shp = k->blp = 0.0f;
+@@ -771,7 +775,7 @@ static __attribute__((noinline)) void ladder_block(oh_t *k)
+ static __attribute__((noinline)) int amp_block(oh_t *k, float *a)
+ {
+     float l = k->amp, rel = k->acc ? k->acc_rel : k->amp_rel;
+-    int hold = k->gate < 0 && !k->released;     /* drone: it holds */
++    int hold = (k->gate < 0 || k->legato) && !k->released;  /* drone or slid-in note: hold */
+     for (int i = 0; i < CTL; i++) {
+         switch (k->amp_stage) {
+         case ATTACK:
+@@ -947,6 +951,7 @@ void pk_oh_build(uint8_t *obj, unsigned out)
+         k->param[i] = &FW_PARAMS[out][i];
+     k->note = NOTE_DEF;
+     k->out = (int32_t)(out & 3);
++    k->legato = 0;
+     k->magic = MAGIC;
+     if (stashed & (1u << (4 + k->out)))     /* the M4 has sent this output's sound */
+         stashed |= 1u << k->out;
+diff --git a/voice-3-oh/tests/test_three_oh.py b/voice-3-oh/tests/test_three_oh.py
+index c492cef..40d60ad 100644
+--- a/voice-3-oh/tests/test_three_oh.py
++++ b/voice-3-oh/tests/test_three_oh.py
+@@ -270,6 +270,20 @@ class TestThreeOh(unittest.TestCase):
+         self.assertLess(a, 1.15 * b, 'tied: the sweep carries on')
+         self.assertGreater(a2, 1.3 * a, 'a new note: the sweep starts again')
+ 
++    def test_a_long_slide_chain_does_not_fade_the_amplitude(self):
++        v = plain()
++        v[CUTOFF], v[RESO], v[ENVMOD] = 31, 0, 0
++        e = self.machine()
++        self.oh.send_live(e, bpm=120)
++        self.oh.send_sound(e, v)
++        x = self.oh.play(e, [MID, 0, MID, MID], note=36, vel=VEL_SLIDE, n=6000)
++        first = max(abs(s) for s in x[2400:6000])
++        for i in range(12):
++            x = self.oh.play(e, [MID, 0, MID, MID], note=36 + i % 12,
++                              vel=VEL_SLIDE, n=6000)
++        last = max(abs(s) for s in x[2400:6000])
++        self.assertGreater(last, 0.5 * first, 'legato must hold the amp level, not decay to silence')
++
+     # -- the gate ------------------------------------------------------------------------------
+     def test_gate_is_58_percent_of_a_sixteenth_and_drone_holds(self):
+         v = plain()
+diff --git a/voice-akords/src/m7/akords.c b/voice-akords/src/m7/akords.c
+index 3dc850a..88d9af3 100644
+--- a/voice-akords/src/m7/akords.c
++++ b/voice-akords/src/m7/akords.c
+@@ -43,6 +43,7 @@
+ #include "fw_m7.h"
+ #include "ak_sound.h"
+ #include "pk_util.h"                /* pk_copy (no libc memcpy here) */
++int pk_vm_note_for(const void *voice);
+ 
+ #define SR              48000.0f
+ #define NOTE_REF        36          /* trigger note meaning "no transposition" */
+@@ -937,7 +938,9 @@ static void make_chord(ak_t *a, chord_t *c, const int8_t *ref, int has_ref)
+             iv[i] = shape[1 + i];
+     }
+ 
+-    int note = a->note ? a->note : NOTE_REF;
++    int note = pk_vm_note_for(a);
++    if (!note)
++        note = a->note ? a->note : NOTE_REF;
+     int root = BASE_NOTE + a->set[3] + r + note - NOTE_REF;
+     int n[NNOTE];
+     for (int i = 0; i < cnt; i++)
+diff --git a/voice-kick-lab/src/m7/kick_lab.c b/voice-kick-lab/src/m7/kick_lab.c
+index 7898e7d..213a9bf 100644
+--- a/voice-kick-lab/src/m7/kick_lab.c
++++ b/voice-kick-lab/src/m7/kick_lab.c
+@@ -20,6 +20,7 @@
+  */
+ #include <stdint.h>
+ #include "fw_m7.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define SR              48000.0f
+ #define NOTE_REF        36          /* trigger note meaning "no transposition" */
+@@ -842,7 +843,9 @@ static void update(cVoice *v)
+     const kl_preset_t *pre = k->pre;
+ 
+     /* TUNE: 20-200 Hz, and the note's transposition */
+-    int note = k->note ? k->note : NOTE_REF;
++    int note = pk_vm_note_for(k);
++    if (!note)
++        note = k->note ? k->note : NOTE_REF;
+     k->tune = TUNE_MIN * exp2f_(knob(k, 0) * LOG2_10 + (float)(note - NOTE_REF) * (1.0f / 12.0f));
+     float drop_semis = -24.0f * pre->drop * pre->drop;
+     k->end_f = k->tune * exp2f_(drop_semis * (1.0f / 12.0f));
+diff --git a/voice-synth-lab/src/m7/synth_lab.c b/voice-synth-lab/src/m7/synth_lab.c
+index b4394aa..61c65f8 100644
+--- a/voice-synth-lab/src/m7/synth_lab.c
++++ b/voice-synth-lab/src/m7/synth_lab.c
+@@ -31,6 +31,7 @@
+ #include "sl_presets.h"
+ #include "sl_minblep.h"
+ #include "sl_sine.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define SR              48000.0f
+ #define CTL             16          /* samples between control steps (LFOs, filter, pitch) */
+@@ -561,7 +562,9 @@ static float midi_of(const sy_t *k, int step)
+ {
+     int sc = k->v[SL_SCALE], len = SCALES[sc].len;
+     int semis = (step / len) * 12 + SCALES[sc].n[step % len];
+-    int note = k->note ? k->note : NOTE_REF;
++    int note = pk_vm_note_for(k);
++    if (!note)
++        note = k->note ? k->note : NOTE_REF;
+     return (float)(BASE_NOTE + k->v[SL_ROOT] + semis + note - NOTE_REF);
+ }
+ 

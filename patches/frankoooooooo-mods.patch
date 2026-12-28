@@ -1,0 +1,46 @@
+diff --git a/voice-plauksta/src/m7/plauksta.c b/voice-plauksta/src/m7/plauksta.c
+index 9c9fa46..7fe62a4 100644
+--- a/voice-plauksta/src/m7/plauksta.c
++++ b/voice-plauksta/src/m7/plauksta.c
+@@ -15,6 +15,7 @@
+ #include <stdint.h>
+ #include "fw_m7.h"
+ #include "dsp_kit.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define NOTE_REF        36
+ #define LEVEL           16000.0f    /* loudest noon hit (note 36, vel 127) ~15k, like the stock engines */
+@@ -120,7 +121,9 @@ static void update(cVoice *v)
+     pl_t *z = (pl_t *)v;
+     if (z->magic != MAGIC)
+         return;
+-    int note = z->note ? z->note : NOTE_REF;
++    int note = pk_vm_note_for(z);
++    if (!note)
++        note = z->note ? z->note : NOTE_REF;
+     float tr = exp2f_(2.0f * knob(z, 0) - 1.0f + (float)(note - NOTE_REF) * (1.0f / 12.0f));
+     float s = knob(z, 2), h = knob(z, 3);
+     float t60 = decay_t60(knob(z, 1), T60_LO, T60_OCT);
+diff --git a/voice-zvargulis/src/m7/zvargulis.c b/voice-zvargulis/src/m7/zvargulis.c
+index 901fb31..b4b0534 100644
+--- a/voice-zvargulis/src/m7/zvargulis.c
++++ b/voice-zvargulis/src/m7/zvargulis.c
+@@ -15,6 +15,7 @@
+ #include <stdint.h>
+ #include "fw_m7.h"
+ #include "dsp_kit.h"
++int pk_vm_note_for(const void *voice);
+ 
+ #define NOTE_REF        36
+ #define LEVEL           12800.0f    /* loudest noon hit (note 36, vel 127) ~15k, like the stock engines */
+@@ -77,7 +78,9 @@ static void update(cVoice *v)
+     zv_t *z = (zv_t *)v;
+     if (z->magic != MAGIC)
+         return;
+-    int note = z->note ? z->note : NOTE_REF;
++    int note = pk_vm_note_for(z);
++    if (!note)
++        note = z->note ? z->note : NOTE_REF;
+     /* TUNE and the trigger note move the whole cluster: pitch and brightness together */
+     float tr = exp2f_(2.0f * knob(z, 0) - 1.0f + (float)(note - NOTE_REF) * (1.0f / 12.0f));
+     float m = knob(z, 2), c = knob(z, 3);

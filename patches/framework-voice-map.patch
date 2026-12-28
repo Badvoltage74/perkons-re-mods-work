@@ -1,0 +1,39 @@
+diff --git a/src/m7/voicemap/voice_map.c b/src/m7/voicemap/voice_map.c
+index b03d238..93712fb 100644
+--- a/src/m7/voicemap/voice_map.c
++++ b/src/m7/voicemap/voice_map.c
+@@ -28,6 +28,7 @@
+ static cVoice *instance[4];     /* engine instance per output (== PK_ARENA(out)) */
+ static uint8_t running[4];      /* the engine each output runs */
+ static uint8_t samples_ready;   /* last sample message was "ready" */
++static uint8_t vm_note[4];      /* the note of the last hit of each output */
+ static uint8_t p2cfg;           /* last sampler P2-config value */
+ static uint32_t sampler_static[4];  /* per-output copies of function-static engine state */
+ static uint32_t crush_static[4];
+@@ -128,10 +129,25 @@ void pk_vm_on_map(const uint8_t *buf, uint32_t len)
+  * switches before its note. */
+ static int output_of(const uint8_t *slot);
+ 
++/* The note a custom engine was triggered with. 0: none kept (use the engine's
++ * fallback to its own cVoice.note). The record carries the note at +3. */
++int pk_vm_note_for(const void *voice)
++{
++    uintptr_t p = (uintptr_t)voice;
++    if (p < PK_ARENA_BASE || p >= PK_RAM_END)
++        return 0;
++    unsigned out = (unsigned)((p - PK_ARENA_BASE) / PK_ARENA_SIZE);
++    return out < 4 ? vm_note[out] : 0;
++}
++
+ void pk_vm_before_note(const uint8_t *slot, const uint8_t *rec)
+ {
+     int out = output_of(slot);
+-    if (out < 0 || !rec[1] || !pending[out])
++    if (out < 0 || !rec[1])
++        return;
++    if (rec[3])
++        vm_note[out] = rec[3];      /* a note 0 keeps the previous one, as stock */
++    if (!pending[out])
+         return;
+     remap_output((unsigned)out, pending[out] - 1u);
+     pending[out] = 0;

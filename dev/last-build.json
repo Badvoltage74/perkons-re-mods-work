@@ -1,0 +1,30 @@
+{
+ "saved": "2026-12-22T12:53:53",
+ "version": "1.3.0",
+ "options": [
+  "kiteless/perkons-re-mods:off-grid",
+  "kiteless/perkons-re-mods:pattern-bpm",
+  "remixed123/perkons-re-mods:engine-shortcut",
+  "remixed123/perkons-re-mods:fx-sidechain",
+  "kiteless/perkons-re-mods:per-track-lfo",
+  "kiteless/perkons-re-mods:fx-freeze",
+  "kiteless/perkons-re-mods:fx-reverb",
+  "kiteless/perkons-re-mods:eight-tracks"
+ ],
+ "voices": [
+  "kiteless/perkons-re-mods:voice-step-sampler",
+  "kiteless/perkons-re-mods:voice-stone",
+  "kiteless/perkons-re-mods:voice-zibens",
+  "remixed123/perkons-re-mods:voice-3-oh",
+  "remixed123/perkons-re-mods:voice-akords",
+  "remixed123/perkons-re-mods:voice-kick-lab",
+  "remixed123/perkons-re-mods:voice-synth-lab",
+  "frankoooooooo/perkons-re-mods:voice-plauksta",
+  "frankoooooooo/perkons-re-mods:voice-zvargulis"
+ ],
+ "repos": [
+  "kiteless/perkons-re-mods",
+  "frankoooooooo/perkons-re-mods",
+  "remixed123/perkons-re-mods"
+ ]
+}
