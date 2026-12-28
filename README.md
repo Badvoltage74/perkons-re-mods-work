@@ -11,7 +11,7 @@ firmwares non officiels compilés et des patchs sources.
 ## État du dépôt
 
 - Dernier **binaire publié ici** : `mm-shrec3` dans `firmware/`.
-- Dernier **build de travail local** : `mm-snare17` (inclut aussi Snare Lab et ses
+- Dernier **build de travail local** : `mm-snare19` (inclut aussi Snare Lab et ses
   samples locaux ; ce binaire **n’est pas publié dans ce dépôt**, voir plus bas).
 
 ### Image compilée publiée
@@ -23,9 +23,9 @@ firmwares non officiels compilés et des patchs sources.
 
 ### Dernier build local (non publié)
 
-- Tag : **`mm-snare17`**
-- Taille : 1 083 776 octets
-- SHA-256 : `1138E6E234AC9151250CFDD82E5F0F31AB01007BC281A328457542E609B2CD00`
+- Tag : **`mm-snare19`**
+- Taille : 1 083 984 octets
+- SHA-256 : `FA9491D64FDB2F3182AB6C3E7308233854D57C2F60E4A43D183D2311B41FF507`
 - Contient **tout ce qui est décrit ci-dessous**, y compris Snare Lab.
 - CRC M4/M7 vérifiés au build.
 
@@ -129,11 +129,11 @@ synthétiques précédentes par **trois samples courts embarqués** :
   filtre caché.
 - **3 = ROLL** : les quatre premiers coups sont régulièrement espacés d’un
   temps (4 pas). Un clap déclenché sur le pas 5 sonne donc **5 → 9 → 13 → 1**.
-  Les re-triggers sont ignorés pendant ces quatre premiers coups pour ne pas
-  casser la grille. Ensuite le roll **accélère librement** (sans se recaler sur
-  l’horloge) et continue ; une fois l’accélération commencée, un nouveau
-  trigger le relance depuis la grille d’un temps. Plancher de période : 10 ms.
-  Param2 règle la force de l’accélération (×0,95 à gauche → ×0,63 à droite).
+  Après le premier trigger, les re-triggers du séquenceur sont ignorés tant que
+  le roll tourne : ils ne rejouent plus de clap parasite. Le roll n’accélère
+  pas tout seul. **PARAM2 raccourcit le délai** (4 pas à gauche → environ
+  1/64 à droite), donc l’accélération vient uniquement du knob. **STOP coupe
+  le roll** ; le trigger suivant après l’arrêt peut en redémarrer un.
 
 ### Contrôles
 
@@ -142,17 +142,20 @@ synthétiques précédentes par **trois samples courts embarqués** :
 - **PARAM1 = TONE** : filtre passe-bas, ouvert à droite.
 - **PARAM2 = SNAP + DRIVE + volume** en ALGO 1/2 : attaque douce → instantanée,
   overdrive doux et gain ×1 à ×1,75.
-- En ALGO 3, **PARAM2 = vitesse d’accélération du roll**.
+- En ALGO 3, **PARAM2 = longueur du délai** : plus à droite, plus court et plus
+  rapide.
 
 Le moteur a démarré en synthèse puis a été remplacé par ce lecteur de samples
-(12 kHz, mono 16 bits ; Clap 0,48 s, Rim 0,40 s, Snare 0,24 s). L’ancien bug de
-lecteur muet venait de `sm_pos` déclaré `uint32_t` au lieu de `float` — corrigé.
+(12 kHz, mono 16 bits ; Clap 0,48 s, Rim 0,40 s, Snare 0,24 s). Le code Snare
+Lab est publié dans `voice-snare-lab/` ; l’ancien bug de lecteur muet venait de
+`sm_pos` déclaré `uint32_t` au lieu de `float` — corrigé.
 
 > **Samples non publiés.** Les échantillons Clap/Rim viennent de la bibliothèque
 > TR-808 locale de l’auteur et le sample Snare est un fichier Zenhiser ; ils ne
-> sont pas redistribués sur GitHub. Le code et les samples Snare Lab restent
-> dans le workspace local DeepSeek. L’image publiée `mm-shrec3` ne les contient
-> pas ; seule l’image locale `mm-snare17` les inclut.
+> sont pas redistribués sur GitHub. Le dépôt publie le code du moteur et un
+> générateur (`voice-snare-lab/tools/make_snare_samples.py`) : fournis tes trois
+> WAV pour générer `src/m7/snare_samples.h`. L’image publiée `mm-shrec3` ne les
+> contient pas ; seule l’image locale `mm-snare19` les inclut.
 
 ---
 
@@ -188,7 +191,7 @@ lecteur muet venait de `sm_pos` déclaré `uint32_t` au lieu de `float` — corr
 
 **CHAIN RECORD** : plusieurs tentatives (cache RAM, autosave, etc.) n’ont jamais
 été validées. Le code n’est plus sélectionné dans le build et n’est pas dans
-`mm-snare17`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
+`mm-snare19`. Le CLEAR de piste sur tous les patterns d’une chaîne n’est pas
 implémenté.
 
 ---
@@ -212,9 +215,11 @@ git apply ../patches/frankoooooooo-mods.patch
 ```
 
 Les patchs de ce dépôt ont été régénérés le 2026-12-28 depuis l’état de travail
-final Step Sampler / voice map / LFO / JUMP REC. Le script et la sélection de
-build publiés dans `dev/` sont ceux du build `mm-shrec3` ; le build local
-`mm-snare17` y ajoute Snare Lab (samples locaux non publiés).
+final Step Sampler / voice map / LFO / JUMP REC. `dev/build_fixed.py` et
+`dev/last-build.json` correspondent au build `mm-snare19` ; pour reconstruire
+Snare Lab, commence par générer `voice-snare-lab/src/m7/snare_samples.h` avec
+tes propres fichiers WAV (voir `voice-snare-lab/README.md`). Le fichier
+`perkons-repo.json` déclare le dépôt comme source du mod `voice-snare-lab`.
 
 ## Licence
 

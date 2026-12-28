@@ -1,0 +1,15 @@
+{
+  "options": [
+    {
+      "id": "voice-snare-lab",
+      "title": "Snare Lab",
+      "summary": "SAMPLE VOICE FOR THE VOICE MAP: CLAP / RIM / SNARE, ALGO = DRY / DUB ECHO / TEMPO-SYNCED ROLL (PARAM2 accelerates), TUNE / DECAY / TONE / SNAP+DRIVE.",
+      "patches": [
+        "voice_snare_lab"
+      ],
+      "code": "sn",
+      "kind": "voice",
+      "controls": []
+    }
+  ]
+}
